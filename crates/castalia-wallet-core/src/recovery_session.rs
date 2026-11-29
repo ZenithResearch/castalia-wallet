@@ -1,5 +1,9 @@
 //! Platform-neutral custody session. The host owns persistence; a candidate is
 //! installed only after the host's atomic compare-and-swap has completed.
+#[cfg(test)]
+mod feed_storage_tests;
+#[cfg(test)]
+mod holder_session_tests;
 use crate::{
     OpenedWallet, create_wallet, import_wallet,
     portable::{self, Trust},
@@ -137,6 +141,72 @@ enum Command {
         call: castalia_wallet_presentation::read_authority::Call,
         now: u64,
     },
+    VerifyServiceAccessPoint {
+        pin: secs_grant_contract::IssuerPin,
+        binding: secs_grant_contract::AccessPointBinding,
+        origin: String,
+        now: u64,
+    },
+    ReviewHolderGrant {
+        pin: secs_grant_contract::IssuerPin,
+        grant: Box<crate::portable_holder_grants::Grant>,
+        now: u64,
+    },
+    PrepareHolderGrant {
+        pin: secs_grant_contract::IssuerPin,
+        grant: Box<crate::portable_holder_grants::Grant>,
+        now: u64,
+    },
+    HolderGrants {},
+    HolderGrant {
+        service: String,
+        now: u64,
+    },
+    HolderSessionCapabilities {},
+    HolderSessionParentReference {
+        service: String,
+        now: u64,
+    },
+    BuildHolderSessionPrepare {
+        service: String,
+        request_id: String,
+        session_public_key: String,
+        session_installation_id: String,
+        context: secs_grant_contract::holder_sessions::Context,
+        permissions: Option<Vec<secs_grant_contract::scoped_grants::Permission>>,
+        requested_ttl_seconds: u64,
+        now: u64,
+    },
+    PrepareHolderSessionAuthorization {
+        service: String,
+        challenge: Box<secs_grant_contract::holder_sessions::Challenge>,
+        context: secs_grant_contract::holder_sessions::Context,
+        now: u64,
+    },
+    ApproveHolderSessionAuthorization {
+        token: String,
+        session_signature: String,
+        now: u64,
+    },
+    DeriveHolderCredential {
+        service: String,
+        permissions: Option<crate::portable_holder_grants::Permissions>,
+        expires_at: u64,
+        now: u64,
+    },
+    PresentHolderCredential {
+        service: String,
+        credential: Box<crate::portable_holder_grants::Credential>,
+        call: Value,
+        now: u64,
+    },
+    ForgetHolderGrant {
+        service: String,
+    },
+    ExportHolderGrantBackup {},
+    PrepareHolderGrantBackup {
+        file: String,
+    },
     ReadAccessIdentity {},
     PrepareAccessRequest {
         challenge: String,
@@ -245,6 +315,8 @@ struct LocalState {
     access: std::collections::BTreeMap<String, crate::read_access::StoredAccess>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     read_credentials: std::collections::BTreeMap<String, crate::read_access::SignedAccess>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    holder_grants: std::collections::BTreeMap<String, crate::portable_holder_grants::StoredGrant>,
 }
 struct Pending {
     token: String,
@@ -273,6 +345,7 @@ pub struct RecoverySession {
     graph_access_request: Option<(String, crate::access_request::PreparedAccessRequest)>,
     operator_access: Option<(String, crate::access_request::PreparedAccessRequest)>,
     resource_owner: Option<(String, crate::resource_owner::PreparedOwnerClaim)>,
+    holder_session: Option<(String, crate::holder_sessions::PreparedHolderSession)>,
     read_approval: Option<crate::read_access::Challenge>,
     credential_approval: Option<(
         crate::read_access::Challenge,
@@ -287,6 +360,7 @@ impl RecoverySession {
     pub fn invoke(&mut self, raw: &str) -> Result<Value> {
         if raw.is_empty() || raw.len() > MAX * 3 {
             self.presentation = None;
+            self.holder_session = None;
             return Err("request_too_large");
         }
         // A malformed invocation cannot leave an earlier signing preview live.
@@ -297,9 +371,34 @@ impl RecoverySession {
             Ok(command) => command,
             Err(error) => {
                 self.presentation = None;
+                self.holder_session = None;
                 return Err(error);
             }
         };
+        if matches!(&command, Command::HolderSessionCapabilities {}) {
+            return Ok(
+                json!({"schema":"castalia.holder-session-capabilities.v1","protocol":"secs.holder-session.v1",
+                "parent_grant_schemas":["secs.holder-grant.v2"],"agent_protocol":"castalia.holder-session-agent-command.v1"}),
+            );
+        }
+        if !matches!(
+            &command,
+            Command::State {} | Command::ApproveHolderSessionAuthorization { .. }
+        ) {
+            self.holder_session = None;
+        }
+        // Public destination authentication neither unlocks custody nor changes
+        // a pending consent or encrypted snapshot.
+        if let Command::VerifyServiceAccessPoint {
+            pin,
+            binding,
+            origin,
+            now,
+        } = &command
+        {
+            secs_grant_contract::verify_access_point(pin, binding, origin, *now)?;
+            return Ok(serde_json::json!(binding.claims));
+        }
         if !matches!(
             &command,
             Command::State {}
@@ -314,6 +413,9 @@ impl RecoverySession {
         if matches!(
             &command,
             Command::PrepareExisting { .. }
+                | Command::PrepareHolderGrant { .. }
+                | Command::PrepareHolderGrantBackup { .. }
+                | Command::ForgetHolderGrant { .. }
                 | Command::PrepareCreate { .. }
                 | Command::PrepareRestore { .. }
                 | Command::PrepareLegacy { .. }
@@ -365,6 +467,208 @@ impl RecoverySession {
             self.presentation = None;
         }
         match command {
+            Command::VerifyServiceAccessPoint { .. } => unreachable!(),
+            Command::HolderSessionCapabilities {} => unreachable!(),
+            Command::HolderSessionParentReference { service, now } => {
+                let g = self.holder_session_parent(&service, now)?;
+                Ok(
+                    json!({"schema":"castalia.holder-session-parent-reference.v1","issuer_pin":g.pin,
+                    "service":service,"parent_grant_id":g.grant.claims.grant_id,
+                    "parent_grant_digest":secs_grant_contract::digest(&g.grant)?,"parent_revision":g.grant.claims.revision,
+                    "holder_public_key":g.grant.claims.holder_public_key,"installation_id":self.local.installation_id,
+                    "validity":g.grant.claims.validity,"max_credential_lifetime_seconds":g.grant.claims.max_credential_lifetime_seconds}),
+                )
+            }
+            Command::BuildHolderSessionPrepare {
+                service,
+                request_id,
+                session_public_key,
+                session_installation_id,
+                context,
+                permissions,
+                requested_ttl_seconds,
+                now,
+            } => {
+                let g = self.holder_session_parent(&service, now)?;
+                if !(1..=3600).contains(&requested_ttl_seconds) {
+                    return Err("invalid_session_lifetime");
+                }
+                if let Some(selected) = &permissions {
+                    secs_grant_contract::scoped_grants::permissions_within(
+                        selected,
+                        &g.grant.claims.permissions,
+                    )?;
+                }
+                let body = json!({"schema":"secs.holder-session-prepare.v1","request_id":request_id,
+                    "parent_grant":g.grant,"installation_id":self.local.installation_id,
+                    "session_public_key":session_public_key,"session_installation_id":session_installation_id,
+                    "origin":context.origin,"audience":context.audience,"permissions":permissions,
+                    "requested_ttl_seconds":requested_ttl_seconds.min(g.grant.claims.max_credential_lifetime_seconds)});
+                secs_grant_contract::canonical(&body)?;
+                Ok(json!({"schema":"castalia.holder-session-private-prepare.v1","body":body}))
+            }
+            Command::PrepareHolderSessionAuthorization {
+                service,
+                challenge,
+                context,
+                now,
+            } => {
+                self.holder_session_parent(&service, now)?;
+                let stored = self
+                    .local
+                    .holder_grants
+                    .get(&service)
+                    .ok_or("grant_not_saved")?
+                    .clone();
+                let prepared = crate::holder_sessions::PreparedHolderSession::prepare(
+                    self.graph_wallet_v2()?,
+                    stored,
+                    *challenge,
+                    context,
+                    &self.local.installation_id,
+                    now,
+                )?;
+                let token = installation_id();
+                let summary = prepared.summary();
+                self.holder_session = Some((token.clone(), prepared));
+                Ok(json!({"token":token,"summary":summary}))
+            }
+            Command::ApproveHolderSessionAuthorization {
+                token,
+                session_signature,
+                now,
+            } => {
+                let (expected, prepared) = self
+                    .holder_session
+                    .take()
+                    .ok_or("holder_session_approval_unavailable")?;
+                if expected != token {
+                    return Err("holder_session_context_changed");
+                }
+                serde_json::to_value(prepared.approve(
+                    self.graph_wallet_v2()?,
+                    session_signature,
+                    now,
+                )?)
+                .map_err(|_| "encoding_failed")
+            }
+            Command::ReviewHolderGrant { pin, grant, now } => {
+                let stored = crate::portable_holder_grants::StoredGrant::review(
+                    self.graph_wallet_v2()?,
+                    pin,
+                    *grant,
+                    &self.local.installation_id,
+                    now,
+                )?;
+                Ok(stored.summary())
+            }
+            Command::PrepareHolderGrant { pin, grant, now } => {
+                let stored = crate::portable_holder_grants::StoredGrant::review(
+                    self.graph_wallet_v2()?,
+                    pin,
+                    *grant,
+                    &self.local.installation_id,
+                    now,
+                )?;
+                let mut local = self.local.clone();
+                if !local.holder_grants.contains_key(&stored.pin().service)
+                    && local.holder_grants.len() >= 128
+                {
+                    return Err("grant_capacity");
+                }
+                local
+                    .holder_grants
+                    .insert(stored.pin().service.clone(), stored);
+                crate::holder_grants::validate_capacity(&local.holder_grants)?;
+                self.prepare(None, self.custody.clone().ok_or("wallet_locked")?, local)
+            }
+            Command::HolderGrants {} => {
+                self.open_wallet()?;
+                Ok(
+                    json!({"schema":"castalia.holder-grant-list.v1","grants":self.local.holder_grants.values().map(|g|g.summary()).collect::<Vec<_>>()}),
+                )
+            }
+            Command::HolderGrant { service, now } => {
+                self.graph_wallet_v2()?;
+                let g = self
+                    .local
+                    .holder_grants
+                    .get(&service)
+                    .ok_or("grant_not_saved")?;
+                g.verify(now)?;
+                serde_json::to_value(g).map_err(|_| "encoding_failed")
+            }
+            Command::DeriveHolderCredential {
+                service,
+                permissions,
+                expires_at,
+                now,
+            } => {
+                let wallet = self.graph_wallet_v2()?;
+                let g = self
+                    .local
+                    .holder_grants
+                    .get(&service)
+                    .ok_or("grant_not_saved")?;
+                serde_json::to_value(g.derive(
+                    wallet,
+                    permissions,
+                    &self.local.installation_id,
+                    now,
+                    expires_at,
+                )?)
+                .map_err(|_| "encoding_failed")
+            }
+            Command::PresentHolderCredential {
+                service,
+                credential,
+                call,
+                now,
+            } => {
+                let wallet = self.graph_wallet_v2()?;
+                let g = self
+                    .local
+                    .holder_grants
+                    .get(&service)
+                    .ok_or("grant_not_saved")?;
+                g.present(wallet, &credential, &call, now)
+            }
+            Command::ForgetHolderGrant { service } => {
+                self.open_wallet()?;
+                let mut local = self.local.clone();
+                local.holder_grants.remove(&service);
+                self.prepare(None, self.custody.clone().ok_or("wallet_locked")?, local)
+            }
+            Command::ExportHolderGrantBackup {} => {
+                let wallet = self.graph_wallet_v2()?;
+                let contents = json!({"schema":"castalia.holder-grant-backup.v1","owner_public_key":wallet.public_key_hex(),"grants":self.local.holder_grants});
+                let file = wallet
+                    .seal_identity_section(&contents.to_string())
+                    .map_err(|_| "encoding_failed")?;
+                Ok(json!({"file":file.as_str()}))
+            }
+            Command::PrepareHolderGrantBackup { file } => {
+                let wallet = self.graph_wallet_v2()?;
+                let opened = wallet
+                    .open_identity_section(file.as_bytes())
+                    .map_err(|_| "invalid_grant_backup")?;
+                let grants = crate::portable_holder_grants::parse_backup(wallet, &opened)?;
+                let mut local = self.local.clone();
+                for (service, g) in grants {
+                    match local.holder_grants.get(&service) {
+                        Some(old)
+                            if secs_grant_contract::digest(old)?
+                                != secs_grant_contract::digest(&g)? =>
+                        {
+                            return Err("grant_backup_conflict");
+                        }
+                        _ => {}
+                    }
+                    local.holder_grants.insert(service, g);
+                }
+                crate::holder_grants::validate_capacity(&local.holder_grants)?;
+                self.prepare(None, self.custody.clone().ok_or("wallet_locked")?, local)
+            }
             Command::PrepareResourceOwnerV1 {
                 challenge,
                 binding,
@@ -617,6 +921,7 @@ impl RecoverySession {
                     (None, None) => None,
                     _ => return Err("data_password_required"),
                 };
+                let feed_counts = imported_feed_counts(contents.as_ref());
                 let local = LocalState {
                     backup_verified: true,
                     legacy_confirmed: false,
@@ -626,8 +931,12 @@ impl RecoverySession {
                     installation_id: installation_id(),
                     access: Default::default(),
                     read_credentials: Default::default(),
+                    holder_grants: Default::default(),
                 };
-                self.prepare(Some(wallet), custody.to_string(), local)
+                let mut preview = self.prepare(Some(wallet), custody.to_string(), local)?;
+                preview["imported_feed_subscriptions"] = json!(feed_counts.0);
+                preview["imported_feed_collections"] = json!(feed_counts.1);
+                Ok(preview)
             }
             Command::PrepareLegacy {
                 key,
@@ -756,6 +1065,20 @@ impl RecoverySession {
                     }
                     next = portable::with_wallet_identities(&next, &identities, &owner)?;
                 }
+                // The committed projection wins over omission in an older host snapshot.
+                // Merge collections before subscriptions and reject all conflicting IDs.
+                if let Some(feeds) = merge_feed_sections([
+                    self.local
+                        .contents
+                        .as_ref()
+                        .and_then(|c| c["sections"].get("feeds")),
+                    old["sections"].get("feeds"),
+                    incoming["sections"].get("feeds"),
+                ])? {
+                    next["sections"]["feeds"] = feeds;
+                    next["schema"] = json!("castalia.castaway-contents.v3");
+                    next["version"] = json!(3);
+                }
                 portable::validate(wallet, &next, &self.local.trust)?;
                 let mut local = self.local.clone();
                 local.contents = Some(next);
@@ -766,6 +1089,9 @@ impl RecoverySession {
                         .as_array()
                         .map_or(0, Vec::len)
                 );
+                let feed_counts = imported_feed_counts(Some(&incoming));
+                preview["imported_feed_subscriptions"] = json!(feed_counts.0);
+                preview["imported_feed_collections"] = json!(feed_counts.1);
                 preview["replaces_profile"] =
                     json!(old["sections"]["identity"] != incoming["sections"]["identity"]);
                 preview["replaced_proofs"] = json!(
@@ -1344,9 +1670,39 @@ impl RecoverySession {
         json!({"configured":self.custody.is_some(),"unlocked":self.wallet.is_some(),"revision":self.revision,
             "public_key":self.wallet.as_ref().map(OpenedWallet::public_key_hex),
             "backup_verified":self.wallet.is_some() && self.local.backup_verified,
-            "resource_owner_protocol":"zenith.resource-owner.v1", "operator_access_protocol":"castalia.operator-access.v1", "graph_access_protocol":"castalia.graph-access.v2", "backup_eligible":self.wallet.is_some() && (self.local.backup_verified || self.local.legacy_confirmed), "membership_active":self.wallet.is_some() && self.local.active_membership.is_some()})
+            "holder_grant_protocol":"secs.holder-grant.v1", "holder_grant_protocols":["secs.holder-grant.v1","secs.holder-grant.v2"], "resource_owner_protocol":"zenith.resource-owner.v1", "operator_access_protocol":"castalia.operator-access.v1", "graph_access_protocol":"castalia.graph-access.v2", "backup_eligible":self.wallet.is_some() && (self.local.backup_verified || self.local.legacy_confirmed), "membership_active":self.wallet.is_some() && self.local.active_membership.is_some()})
+    }
+    fn holder_session_parent(
+        &self,
+        service: &str,
+        now: u64,
+    ) -> Result<&crate::scoped_holder_grants::StoredGrant> {
+        let wallet = self.graph_wallet_v2()?;
+        let g = match self
+            .local
+            .holder_grants
+            .get(service)
+            .ok_or("grant_not_saved")?
+        {
+            crate::portable_holder_grants::StoredGrant::V2(g) => g,
+            crate::portable_holder_grants::StoredGrant::V1(_) => {
+                return Err("holder_session_parent_unsupported");
+            }
+        };
+        if g.pin.service != service || g.grant.claims.service != service {
+            return Err("holder_session_service_changed");
+        }
+        crate::scoped_holder_grants::StoredGrant::review(
+            wallet,
+            g.pin.clone(),
+            g.grant.clone(),
+            &self.local.installation_id,
+            now,
+        )?;
+        Ok(g)
     }
     fn lock(&mut self) {
+        self.holder_session = None;
         self.presentation = None;
         self.presentation_trust = None;
         self.resource_owner = None;
@@ -1374,6 +1730,11 @@ impl RecoverySession {
             .as_ref()
             .or(self.wallet.as_ref())
             .ok_or("wallet_locked")?;
+        if let Some(contents) = &local.contents {
+            if portable::contents_version(contents)? == 3 {
+                portable::preflight_export_size(contents)?;
+            }
+        }
         let revision = self
             .revision
             .checked_add(1)
@@ -1390,7 +1751,7 @@ impl RecoverySession {
         let mut nonce = [0; 16];
         OsRng.fill_bytes(&mut nonce);
         let token = hex::encode(nonce);
-        let result = json!({"token":token,"expected_revision":self.revision,"public_key":wallet.public_key_hex(),
+        let result = json!({"holder_grants":local.holder_grants.values().map(|g|g.summary()).collect::<Vec<_>>(),"token":token,"expected_revision":self.revision,"public_key":wallet.public_key_hex(),
             "ml_dsa_commitment":wallet.ml_dsa_public_key_commitment_hex(),"chain_accounts":serde_json::from_str::<Value>(&wallet.chain_accounts().map_err(|_| "account_validation_failed")?).map_err(|_| "account_validation_failed")?,"backup_verified":local.backup_verified,"profile":local.contents.as_ref().map(|c|c["sections"]["identity"].clone()),"memberships":local.contents.as_ref().map(|c|c["sections"].clone()),"wallet_identities":local.contents.as_ref().and_then(|c|c["sections"].get("walletIdentities")).cloned().unwrap_or_else(||crate::wallet_identities::empty(&wallet.public_key_hex())),"trust":local.trust});
         self.pending = Some(Pending {
             token,
@@ -1403,6 +1764,45 @@ impl RecoverySession {
         Ok(result)
     }
 }
+fn imported_feed_counts(contents: Option<&Value>) -> (usize, usize) {
+    let feeds = contents.and_then(|c| c["sections"].get("feeds"));
+    (
+        feeds
+            .and_then(|f| f["subscriptions"].as_array())
+            .map_or(0, Vec::len),
+        feeds
+            .and_then(|f| f["collections"].as_array())
+            .map_or(0, Vec::len),
+    )
+}
+
+fn merge_feed_sections(sections: [Option<&Value>; 3]) -> Result<Option<Value>> {
+    let sections = sections
+        .into_iter()
+        .flatten()
+        .map(crate::feeds::validate)
+        .collect::<Result<Vec<_>>>()?;
+    if sections.is_empty() {
+        return Ok(None);
+    }
+    let mut result = json!({"schema":crate::feeds::SCHEMA,"version":1,"subscriptions":[],"collections":[],"preferences":{"order":"newest-first"}});
+    for field in ["collections", "subscriptions"] {
+        let merged = result[field].as_array_mut().ok_or("invalid_feeds")?;
+        for section in &sections {
+            for record in section[field].as_array().ok_or("invalid_feeds")? {
+                if let Some(existing) = merged.iter().find(|old| old["id"] == record["id"]) {
+                    if existing != record {
+                        return Err("feed_conflict");
+                    }
+                } else {
+                    merged.push(record.clone());
+                }
+            }
+        }
+    }
+    crate::feeds::validate(&result).map(Some)
+}
+
 fn new_password(value: &str) -> Result<()> {
     if value.chars().count() < 12 || value.len() > 4096 {
         Err("password_minimum_12")

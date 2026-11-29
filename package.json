@@ -15,13 +15,16 @@
     "build": "npm run build --workspace @castalia-wallet/chrome-extension",
     "smoke:dregg-membership": "npm run build --workspace @castalia-wallet/dregg-adapter && node scripts/smoke-dregg-membership.mjs",
     "smoke:extension-custody": "tsx scripts/smoke-extension-custody.mts",
+    "smoke:extension-holder-session": "tsx scripts/smoke-extension-holder-session.mts",
     "package:production-extension": "node scripts/package-production-extension.mjs",
     "package:browser-acceptance-extension": "node scripts/package-browser-acceptance-extension.mjs",
     "inspect:production-extension": "node scripts/inspect-production-extension.mjs",
     "validate:extension-package": "node scripts/validate-extension-package.mjs",
     "validate:extension-manifest": "node scripts/validate-extension-package.mjs",
     "smoke:extension-registration": "tsx scripts/smoke-extension-registration.mts",
-    "smoke:extension-files": "tsx scripts/smoke-extension-files.mts"
+    "smoke:extension-files": "tsx scripts/smoke-extension-files.mts",
+    "smoke:extension-custody-lifecycle": "tsx scripts/smoke-extension-custody-lifecycle.mts",
+    "smoke:extension-popup-login": "tsx scripts/smoke-extension-popup-login.mts"
   },
   "devDependencies": {
     "@types/node": "^20.17.0",

@@ -1,4 +1,6 @@
 pub mod access_request;
+pub mod resource_selection;
+pub mod service_access_point;
 use aes_gcm::{
     Aes256Gcm, KeyInit,
     aead::{Aead, Payload},
@@ -20,6 +22,10 @@ use zeroize::{Zeroize, Zeroizing};
 pub mod browser_read;
 mod credential_presentation;
 pub use credential_presentation::WasmCredentialPresentation;
+pub mod feed_projection;
+mod feed_projection_wasm;
+pub use feed_projection_wasm::WasmFeedProjectionV1;
+pub mod feeds;
 mod files_keys;
 pub mod portable;
 pub mod read_access;
@@ -34,6 +40,8 @@ pub fn wallet_core_version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
+mod cardano_account;
+pub use cardano_account::{CardanoFundingAccountV1, CardanoFundingNetworkV1};
 mod chain_accounts;
 mod membership_presentation_v2;
 pub use chain_accounts::*;
@@ -52,6 +60,8 @@ const ED25519_PKCS8_PREFIX: [u8; 16] = [
 pub enum CustodyError {
     #[error("invalid_wallet_file")]
     InvalidWalletFile,
+    #[error("feed_writer_not_qualified")]
+    FeedWriterNotQualified,
 }
 
 type Result<T> = core::result::Result<T, CustodyError>;
@@ -551,6 +561,17 @@ impl WasmWallet {
             .validate_castaway_descriptors(value)
             .map_err(js_closed)
     }
+    #[wasm_bindgen(js_name = preflightCastawayDescriptors)]
+    pub fn preflight_castaway_descriptors(
+        &self,
+        value: &str,
+    ) -> core::result::Result<usize, JsValue> {
+        self.inner
+            .as_ref()
+            .ok_or_else(|| js_closed(CustodyError::InvalidWalletFile))?
+            .preflight_castaway_descriptors(value)
+            .map_err(js_closed)
+    }
     #[wasm_bindgen(js_name = validateWalletIdentities)]
     pub fn validate_wallet_identities(&self, value: &str) -> core::result::Result<String, JsValue> {
         self.inner
@@ -694,8 +715,8 @@ impl Default for WasmWallet {
     }
 }
 
-fn js_closed(_: CustodyError) -> JsValue {
-    JsValue::from_str("invalid_wallet_file")
+fn js_closed(error: CustodyError) -> JsValue {
+    JsValue::from_str(&error.to_string())
 }
 
 /// Worker-owned recovery session. Native and WASM adapters share its state machine.
@@ -723,3 +744,17 @@ impl Default for WasmRecoverySession {
         Self::new()
     }
 }
+
+pub mod holder_grants;
+pub mod holder_session_custody;
+#[cfg(test)]
+mod holder_session_tests;
+pub mod holder_sessions;
+pub mod portable_holder_grants;
+pub mod scoped_holder_grants;
+pub mod session_signer;
+
+#[cfg(all(feature = "funding-fixtures", target_arch = "wasm32"))]
+compile_error!("funding-fixtures is a native-only synthetic test interface");
+#[cfg(all(feature = "funding-fixtures", not(target_arch = "wasm32")))]
+pub mod funding_fixture;

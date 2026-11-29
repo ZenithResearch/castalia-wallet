@@ -15,14 +15,21 @@ PRIVATE_FILES_SHA256 = {
     'src/lib.rs': '56a29e496705bab57cbaafa03df727c11be417f8a34763faae8e5011ee53f968',
     'src/service_store.rs': '55a89a0642024b50bd021d5e4602f6cd2d4bc10f69e51f2ff3397dd7fc5edb4e',
     # Root fixture only: bounded WouldBlock wait after concurrent fork. Production pins above are unchanged.
-    'src/service_store_tests.rs': '8ab5e28d8497f73a02e7303b7bb832d2b22c3285c7e105d1db82789a8f10bab0',
+    'src/service_store_tests.rs': 'db8d76dc501c8ac7311e411dcff283823cca64f5b872fe0440628e4bc80916bc',
 }
-# Reviewed Transfer native dependency update; standalone holder lock remains unchanged.
-GENERIC_LOCK_SHA256 = 'fa716bd58592f85f8847337926be14d0eae4fbdd9437cd7dca6139dd7c4eecc5'
+# Reviewed shared Web/native Core 0.4.1 reusable-grant/access-point closure.
+# Portable source gates and cross-client fixtures pass; standalone holder/native exports are unchanged.
+# Historical reviewed closure: fa716bd58592f85f8847337926be14d0eae4fbdd9437cd7dca6139dd7c4eecc5.
+# Compared with Core 0.3.0: only the Core version/dependency and local
+# secs-grant-contract lock entry change. This revision also authenticates route
+# bindings; native custody/holder exports stay unchanged. Registry bytes are unchanged.
+# The finite session helper adds one workspace member and a locked local package;
+# all registry versions and immutable standalone holder exports remain pinned.
+GENERIC_LOCK_SHA256 = '22018d39753aee9f93f6b6e05ca4d4f87dd4b236b124d77091695ea5f9aea37f'
 GENERIC_GUARD_SHA256 = '1bbbb3fad42cf2b8e5bc237ca2a4b02131208cccfa17e81cd34645ff28abbc4b'
 PACKAGE = 'crates/castalia-wallet-service-holder'
 VENDOR = 'vendor/secS-magik-7e32f13'
-GENERIC_MEMBERS = ['crates/castalia-wallet-cli', 'crates/castalia-wallet-private-files', 'crates/castalia-wallet-presentation', 'crates/castalia-wallet-core', 'crates/castalia-wallet-native']
+GENERIC_MEMBERS = ['crates/castalia-wallet-cli', 'crates/castalia-wallet-private-files', 'crates/castalia-wallet-presentation', 'crates/castalia-wallet-core', 'crates/castalia-wallet-native', 'crates/castalia-session-agent']
 EXCLUSIONS = [PACKAGE, VENDOR, VENDOR + '/core', VENDOR + '/server', VENDOR + '/permissions', VENDOR + '/crates/secs-service-call-contract']
 
 # Replaced only after reviewed Native Stage B is committed and exported by actual git archive.
@@ -32,7 +39,8 @@ STAGE_B_VENDOR = PACKAGE + '/vendor/secS-service-b'
 STAGE_B_FS = STAGE_B_VENDOR + '/vendor/castalia-wallet-private-files-9cc8140'
 STAGE_B_FS_SOURCE_SHA256 = '0f6f7fa87424c99dbca1718d5d391563d5958f812a232e7449d61f77508c4434'
 HOLDER_REGISTRY_SHA256 = '214e310642b7c3f0dc641f57a62a85eee5ab499a15d576fdb322131ddddfc4f0'
-GENERIC_MANIFEST_SHA256 = 'e23c951b6847201e9d7fabf60f363d88630f313cd010e3f307258dbf56cc9110'
+# The new contract keeps its own workspace; existing members/exclusions remain.
+GENERIC_MANIFEST_SHA256 = '2a586de313690e4ec699aeccca7735d6ffa81f2e329baafb4a450005706d921d'
 
 # All five historical exports remain immutable and independently checked.
 BOOTSTRAP_COMMIT = 'afeb6e60f5e3b062e503e545c8d6417c0c3ca9e7'

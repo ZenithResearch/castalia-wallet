@@ -46,6 +46,11 @@ async function bundle() {
     outfile: join(distDir, 'service-worker.js'),
   });
 
+  await build({...common,format:'iife',entryPoints:[join(extensionDir,'src/wallet-identities.ts')],outfile:join(distDir,'wallet-identities.js')});
+  await build({...common,format:'iife',entryPoints:[join(extensionDir,'src/holder-grants.ts')],outfile:join(distDir,'holder-grants.js')});
+  await build({...common,format:'iife',entryPoints:[join(extensionDir,'src/session-login.ts')],outfile:join(distDir,'session-login.js')});
+  await build({...common,format:'esm',entryPoints:[join(extensionDir,'src/session-login-worker.ts')],outfile:join(distDir,'session-login-worker.js')});
+
   // Bundle Content Script as IIFE (required for MV3 content scripts)
   await build({
     ...common,
@@ -92,6 +97,9 @@ async function bundle() {
 
   await build({ ...common, format: 'iife', entryPoints: [join(extensionDir, 'src/provider-settings.ts')], outfile: join(distDir, 'provider-settings.js') });
   await build({ ...common, format: 'iife', entryPoints: [join(extensionDir, 'src/read-access-confirmation.ts')], outfile: join(distDir, 'read-access-confirmation.js') });
+  for (const name of ['selected-feeds-choice', 'selected-feeds-confirmation']) {
+    await build({...common,format:'iife',entryPoints:[join(extensionDir,`src/${name}.ts`)],outfile:join(distDir,`${name}.js`)});
+  }
   await writeFilesystemNotices(extensionDir);
   console.log('✅ Extension bundles created successfully.');
 }

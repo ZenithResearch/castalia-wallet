@@ -1,3 +1,15 @@
+import {installSelectedFeedsRuntime} from "./selected-feeds-runtime.js"
+import { installCustodyPanelRuntime } from './custody-panel-state.js'
+import { installSessionLoginLauncher, verifyLoginOwner, SESSION_LOGIN_INVALIDATION, SESSION_LOGIN_QUALIFIED } from './session-login-broker.js'
+import {saveLoginGrants} from './session-login-storage.js'
+import {createCustodyOperationQueue} from './custody-operation-queue.js'
+import {installSessionLoginCritical} from './session-login-critical.js'
+export {createCustodyOperationQueue} from './custody-operation-queue.js'
+import {installHolderGrantForgetRuntime} from './holder-grants-forget-runtime.js'
+import { holderGrantStore,holderSessionExchange,holderSessionExchangeAvailable,HOLDER_SESSION_EXCHANGE_QUALIFIED } from "./custody-runtime.js"
+import { HOLDER_SESSION_EXCHANGE_CAPABILITY, SESSION_LOGIN_CAPABILITY } from '@castalia-wallet/provider-types'
+import { isWalletIdentityPage } from './wallet-identities-store.js'
+import { walletIdentities } from './custody-runtime.js'
 import { installReadAccessRuntime } from './read-access-runtime.js'
 import { prepareReadAccess, prepareAccessRequest } from './custody-runtime.js'
 import { installProviderProfilesRuntime, NEUTRAL_CAPABILITIES } from './provider-profiles-runtime.js'
@@ -284,18 +296,10 @@ async function getCurrentExtensionStateForProvider(): Promise<ExtensionWalletSta
   }
 }
 
-export function createCustodyOperationQueue() {
-  let tail: Promise<void> = Promise.resolve()
-  return {
-    run<T>(operation: () => Promise<T>): Promise<T> {
-      const result = tail.then(operation, operation)
-      tail = result.then(() => undefined, () => undefined)
-      return result
-    },
-  }
-}
-
 const custodyOperations = createCustodyOperationQueue()
+// Explicit human lock/revoke/import is distinct from a background-worker restart.
+// This non-authority revision invalidates popup-owned private signer snapshots.
+const invalidateLoginSigners=()=>chrome.storage.local.set({[SESSION_LOGIN_INVALIDATION]:crypto.randomUUID()})
 
 // Enforce per-session reset on every SW start / extension reload (core of Option B safety)
 async function enforceSessionReset(): Promise<void> {
@@ -308,6 +312,12 @@ async function enforceSessionReset(): Promise<void> {
 
 // Popup <-> Service Worker messaging (Wave 3 T1.3/T1.4 foundation)
 type PopupMessage =
+  | {type:'WALLET_IDENTITIES_READ'}
+  | {type:'WALLET_IDENTITIES_SAVE';identities:unknown;expected_revision:number}
+  | {type:'WALLET_IDENTITIES_REVIEW';file:string;password:string}
+  | {type:'WALLET_IDENTITIES_CONFIRM';token:string}
+  | {type:'WALLET_IDENTITIES_CANCEL'}
+  | {type:'WALLET_IDENTITIES_EXPORT';password:string}
   | { type: 'GET_STATE' }
   | { type: 'CUSTODY_GET_STATE'; requestId?: string }
   | { type: 'CUSTODY_CREATE'; passphrase: string }
@@ -400,6 +410,8 @@ export function isExactMembershipFlowSender(
 }
 
 if (typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
+  const loginCritical=installSessionLoginCritical(chrome,custodyOperations)
+  custodyOperations.setBarrier(loginCritical.recover())
   const providerProfilesRuntime = installProviderProfilesRuntime(chrome, {
     run: operation => custodyOperations.run(operation), epoch: custodyEpoch, onChange: subscribeCustodyChanges,
     invalidate: invalidateCustodyApprovals,
@@ -407,21 +419,65 @@ if (typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
     approveOrigin: origin => sessionState.approveOrigin(origin).then(()=>undefined),
     sign: bytes => durableSigningIdentity().signBytes(bytes), legacyCredential: () => zenithMembershipState.get(),
   })
+  const grantsStore=holderGrantStore(()=>providerProfilesRuntime.pins());
+  const readInstallation=async()=>{
+    const key='castalia-read-installation-v1',saved=(await chrome.storage.local.get(key))[key]
+    if(saved!==undefined){if(typeof saved!=='string'||!/^[a-f0-9]{32}$/.test(saved))throw new Error('invalid_installation');return saved}
+    const value=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')
+    await chrome.storage.local.set({[key]:value});return value
+  }
+  installSessionLoginLauncher(chrome,Date.now,{
+    installation:()=>custodyOperations.run(readInstallation),
+    trust:(profile,owner)=>custodyOperations.run(async()=>{await verifyLoginOwner(chrome,owner.entry,owner.popupDocumentId);return providerProfilesRuntime.store.approve(profile)}),
+    saveGrants:(input,owner)=>loginCritical.within(owner,()=>saveLoginGrants(chrome,input)),
+  })
+  const sessions=HOLDER_SESSION_EXCHANGE_QUALIFIED?holderSessionExchange(()=>providerProfilesRuntime.pins(),grantsStore):undefined;
+  installCustodyPanelRuntime(chrome, {
+    snapshot:()=>custodyOperations.run(async()=>{
+      const state=await custodyState.getState()
+      return {state,chainAccounts:state.unlocked?durableChainAccounts():[]}
+    }),
+    subscribe:subscribeCustodyChanges,
+  })
+  const selectedFeedsRuntime = installSelectedFeedsRuntime(chrome, {
+    run: operation => custodyOperations.run(operation), epoch: custodyEpoch, onChange: subscribeCustodyChanges,
+    state: async () => { const state=await getCurrentExtensionStateForProvider(); return state ? {setupComplete:state.setupComplete,unlocked:state.unlocked,memberKey:state.signingIdentity.publicKeyRawHex,approvedOrigins:state.approvedOrigins} : null },
+    source: () => walletIdentities.captureFeedProjectionSource(),
+  })
   installReadAccessRuntime(chrome, {
+    holderGrants:grantsStore,
+    holderSessions:sessions,
     run: <T>(f:()=>Promise<T>)=>custodyOperations.run(f), epoch:custodyEpoch, onChange:subscribeCustodyChanges,
     state:async()=>{const state=await getCurrentExtensionStateForProvider();return state?{memberKey:state.signingIdentity.publicKeyRawHex,approvedOrigins:state.approvedOrigins}:null},
-    installation:async()=>{
-      const key='castalia-read-installation-v1',saved=(await chrome.storage.local.get(key))[key]
-      if(saved!==undefined){if(typeof saved!=='string'||!/^[a-f0-9]{32}$/.test(saved))throw new Error('invalid_installation');return saved}
-      const value=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')
-      await chrome.storage.local.set({[key]:value});return value
-    },
+    installation:readInstallation,
     memberships:(origin:string)=>providerProfilesRuntime.memberships(origin),
     setupStatus:(profile:unknown,origin:string)=>providerProfilesRuntime.setupStatus(profile,origin),
     membership:(origin:string,holder:string,profileId?:string)=>providerProfilesRuntime.readMembership(origin,holder,profileId),
-    prepareRequest:async(challenge:unknown,origin:string,installation:string)=>prepareAccessRequest(challenge,origin,installation,await providerProfilesRuntime.pins()),
-    prepare:async(challenge:unknown,origin:string,installation:string)=>prepareReadAccess(challenge,origin,installation,await providerProfilesRuntime.pins()),
+    prepareRequest:async(challenge:unknown,origin:string,installation:string,binding?:unknown)=>prepareAccessRequest(challenge,origin,installation,await providerProfilesRuntime.pins(),binding),
+    prepare:async(challenge:unknown,origin:string,installation:string,binding?:unknown)=>prepareReadAccess(challenge,origin,installation,await providerProfilesRuntime.pins(),binding),
   })
+  installHolderGrantForgetRuntime(chrome,{run:f=>custodyOperations.run(f),state:async()=>{const s=await getCurrentExtensionStateForProvider();return s?{owner:s.signingIdentity.publicKeyRawHex}:null;},epoch:custodyEpoch,now:Date.now,randomId:()=>crypto.randomUUID(),onChange:subscribeCustodyChanges,store:grantsStore});
+  let grantImport:{token:string;file:string;epoch:number;owner:string;revision:number;expires:number}|null=null;
+  subscribeCustodyChanges(()=>{grantImport=null;void chrome.runtime.sendMessage({type:'HOLDER_GRANTS_INVALIDATED'}).catch(()=>{})});
+  chrome.runtime.onMessage.addListener((message:any,sender:any,respond:(r:unknown)=>void)=>{
+    if(!['HOLDER_GRANTS_LIST','HOLDER_GRANTS_EXPORT','HOLDER_GRANTS_REVIEW','HOLDER_GRANTS_CONFIRM','HOLDER_GRANTS_CANCEL'].includes(message?.type))return false;
+    void custodyOperations.run(async()=>{
+      if(!isWalletIdentityPage(sender,chrome.runtime.id,chrome.runtime.getURL('src/holder-grants.html')))throw Error('wallet_ui_required');
+      const keys=message.type==='HOLDER_GRANTS_REVIEW'?['file','type']:message.type==='HOLDER_GRANTS_CONFIRM'?['token','type']:['type'];if(Object.keys(message).sort().join(',')!==keys.sort().join(','))throw Error('invalid_request');
+      const state=await getCurrentExtensionStateForProvider();if(!state)throw Error('wallet_locked');
+      if(message.type==='HOLDER_GRANTS_LIST')return {grants:await grantsStore.list()};
+      if(message.type==='HOLDER_GRANTS_EXPORT')return {file:await grantsStore.exportBackup()};
+      if(message.type==='HOLDER_GRANTS_CANCEL'){grantImport=null;return {}};
+      if(message.type==='HOLDER_GRANTS_REVIEW'){
+        grantImport=null;if(typeof message.file!=='string'||new TextEncoder().encode(message.file).length>1048576)throw Error('invalid_grant_backup');
+        const epoch=custodyEpoch(),owner=state.signingIdentity.publicKeyRawHex;
+        const review=await grantsStore.reviewBackup(message.file);if(epoch!==custodyEpoch())throw Error('wallet_changed_or_locked');
+        const token=crypto.randomUUID();grantImport={token,file:message.file,epoch,owner,revision:review.revision,expires:Date.now()+120000};return {token,grants:review.grants};
+      }
+      const p=grantImport;grantImport=null;if(!p||p.token!==message.token||p.epoch!==custodyEpoch()||p.owner!==state.signingIdentity.publicKeyRawHex||Date.now()>=p.expires)throw Error('grant_review_expired');
+      await grantsStore.importBackup(p.file,p.revision);return {};
+    }).then(value=>respond({ok:true,...value}),error=>respond({ok:false,error:error instanceof Error?error.message:'grant_operation_failed'}));return true;
+  });
   const credentialPresentationRuntime = installCredentialPresentationRuntime(chrome, {
     run: operation => custodyOperations.run(operation), epoch: custodyEpoch, onChange: subscribeCustodyChanges,
     state: async () => { const state=await getCurrentExtensionStateForProvider();return state?{memberKey:state.signingIdentity.publicKeyRawHex,approvedOrigins:state.approvedOrigins}:null },
@@ -519,7 +575,7 @@ if (typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
   sendResponse: (response?: any) => void
 ) => {
   // IMPORTANT: Let provider requests (from content script) pass through to the dedicated listener below
-  if ((message as any).type === "CASTALIA_PROVIDER_REQUEST" || ["GET_REGISTRATION_CONFIRMATION", "RESOLVE_REGISTRATION_CONFIRMATION", "GET_CREDENTIAL_PRESENTATION_CONFIRMATION", "RESOLVE_CREDENTIAL_PRESENTATION_CONFIRMATION", "GET_FILES_KEY_CONFIRMATION", "RESOLVE_FILES_KEY_CONFIRMATION", "PROFILE_SETTINGS_GET", "PROFILE_SETTINGS_SAVE", "PROFILE_SETTINGS_REMOVE", "PROFILE_SETTINGS_BIND_LEGACY", "GET_PROVIDER_APPROVAL", "RESOLVE_PROVIDER_APPROVAL"].includes((message as any).type)) {
+  if ((message as any).type?.startsWith("SESSION_LOGIN_") || (message as any).type?.startsWith("HOLDER_GRANTS_") || (message as any).type === "CASTALIA_PROVIDER_REQUEST" || ["GET_REGISTRATION_CONFIRMATION", "RESOLVE_REGISTRATION_CONFIRMATION", "GET_CREDENTIAL_PRESENTATION_CONFIRMATION", "RESOLVE_CREDENTIAL_PRESENTATION_CONFIRMATION", "GET_FILES_KEY_CONFIRMATION", "RESOLVE_FILES_KEY_CONFIRMATION", "PROFILE_SETTINGS_GET", "PROFILE_SETTINGS_SAVE", "PROFILE_SETTINGS_REMOVE", "PROFILE_SETTINGS_BIND_LEGACY", "GET_PROVIDER_APPROVAL", "RESOLVE_PROVIDER_APPROVAL"].includes((message as any).type)) {
     return false;
   }
 
@@ -527,6 +583,27 @@ if (typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
   ;(async () => {
     try {
       switch (message.type) {
+        case 'WALLET_IDENTITIES_SAVE':
+        case 'WALLET_IDENTITIES_READ':
+        case 'WALLET_IDENTITIES_REVIEW':
+        case 'WALLET_IDENTITIES_CONFIRM':
+        case 'WALLET_IDENTITIES_CANCEL':
+        case 'WALLET_IDENTITIES_EXPORT': {
+          if(!isWalletIdentityPage(sender,chrome.runtime.id,chrome.runtime.getURL('src/wallet-identities.html')))throw new Error('wallet_ui_required')
+          const expectedFields=message.type==='WALLET_IDENTITIES_SAVE'?['expected_revision','identities','type']:message.type==='WALLET_IDENTITIES_REVIEW'?['file','password','type']:message.type==='WALLET_IDENTITIES_CONFIRM'?['token','type']:message.type==='WALLET_IDENTITIES_EXPORT'?['password','type']:['type']
+          if(Object.keys(message).sort().join(',')!==expectedFields.sort().join(','))throw new Error('invalid_request')
+          const result=await custodyOperations.run(async()=>{
+            switch(message.type){
+              case 'WALLET_IDENTITIES_READ':return walletIdentities.read()
+              case 'WALLET_IDENTITIES_SAVE':return walletIdentities.saveIdentities(message.identities,message.expected_revision)
+              case 'WALLET_IDENTITIES_REVIEW':return walletIdentities.reviewImport(message.file,message.password)
+              case 'WALLET_IDENTITIES_CONFIRM':return walletIdentities.confirmImport(message.token)
+              case 'WALLET_IDENTITIES_CANCEL':walletIdentities.cancel();return {}
+              case 'WALLET_IDENTITIES_EXPORT':return {file:await walletIdentities.exportFile(message.password)}
+            }
+          })
+          sendResponse({ok:true,...result});break
+        }
         case 'GET_MEMBERSHIP_CONFIRMATION': {
           assertConfirmationSender(sender, message.requestId)
           const summary = membershipConfirmationBroker.claimPendingSummary(message.requestId)
@@ -581,7 +658,9 @@ if (typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
           break
         case 'CUSTODY_LOCK': {
           const state = await custodyOperations.run(async () => {
+            await invalidateLoginSigners()
             await custodyState.lock()
+            await loginCritical.fenceReviews()
             return custodyState.getState()
           })
           sendResponse({ ok: true, state })
@@ -595,6 +674,8 @@ if (typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
           break
         case 'CUSTODY_IMPORT': {
           const result = await custodyOperations.run(async () => {
+            await invalidateLoginSigners()
+            await loginCritical.fenceReviews()
             // Session and local storage cannot commit atomically. Clear old identity-bound
             // authority first so no failure can carry it onto a replacement key.
             await sessionState.clearIdentityAuthorizations()
@@ -616,20 +697,19 @@ if (typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
         }
         case 'BEGIN_MEMBERSHIP_FLOW': throw new Error('Choose a membership profile in Wallet settings and use the document-bound provider API')
         case 'SETUP': {
-          const result = await sessionState.setup()
-          const state = await sessionState.getState()
+          const {result,state}=await custodyOperations.run(async()=>({result:await sessionState.setup(),state:await sessionState.getState()}))
           sendResponse({ ok: true, result, state })
           break
         }
         case 'UNLOCK': {
-          await sessionState.unlock()
-          const state = await sessionState.getState()
+          const state=await custodyOperations.run(async()=>{await sessionState.unlock();return sessionState.getState()})
           sendResponse({ ok: true, state })
           break
         }
         case 'LOCK': {
-          await sessionState.lock()
-          const state = await sessionState.getState()
+          const state=await custodyOperations.run(async()=>{
+            await invalidateLoginSigners();await custodyState.lock();await sessionState.lock();await loginCritical.fenceReviews();return sessionState.getState()
+          })
           sendResponse({ ok: true, state })
           break
         }
@@ -650,6 +730,7 @@ if (typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
           filesKeyRuntime.invalidate()
           const state = await custodyOperations.run(async () => {
             await sessionState.revokeOrigin(message.origin)
+            await invalidateLoginSigners()
             return sessionState.getState()
           })
           sendResponse({ ok: true, state })
@@ -724,7 +805,7 @@ chrome.runtime.onMessage.addListener((
   (async () => {
     try {
       if (message.method === 'castalia.wallet.getCapabilities') {
-        sendResponse({ id: message.id, ok: true, result: NEUTRAL_CAPABILITIES }); return
+        sendResponse({ id: message.id, ok: true, result: [...NEUTRAL_CAPABILITIES,...selectedFeedsRuntime.capabilities(),...(holderSessionExchangeAvailable()?[HOLDER_SESSION_EXCHANGE_CAPABILITY]:[]),...(SESSION_LOGIN_QUALIFIED&&typeof chrome.runtime.getContexts==='function'?[SESSION_LOGIN_CAPABILITY]:[])] }); return
       }
       if (message.method === 'castalia.wallet.isAvailable') {
         sendResponse({ id: message.id, ok: true, result: true })
