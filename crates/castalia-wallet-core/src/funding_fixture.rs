@@ -7,7 +7,7 @@ use blake2::{
     digest::{Update, VariableOutput},
 };
 use cbor::{Node, Value};
-use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as JsonValue, json};
@@ -153,7 +153,7 @@ impl FundingFixtureSession {
         }
         let owner =
             VerifyingKey::from_bytes(&owner).map_err(|_| FixtureError("invalid fixture owner"))?;
-        let wallet = OpenedWallet::from_signing_key(SigningKey::generate(&mut OsRng), 0);
+        let wallet = OpenedWallet::from_signing_key(crate::random_signing_key(), 0);
         let account = wallet
             .cardano_funding_account(&network)
             .map_err(|_| FixtureError("cannot derive fixture account"))?;

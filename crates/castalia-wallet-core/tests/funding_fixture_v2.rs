@@ -14,7 +14,7 @@ use castalia_wallet_core::{
     },
 };
 use ed25519_dalek::{Signer, SigningKey};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde_json::Value;
 fn head(major: u8, n: u64) -> Vec<u8> {
     if n < 24 {
@@ -158,7 +158,7 @@ fn signed(owner: &SigningKey, domain: &str, v: &Value) -> String {
     )
 }
 fn session(marsh: bool, creator_matches: bool) -> (SigningKey, FundingFixtureSession) {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = FundingFixtureSession::fresh(
         owner.verifying_key().to_bytes(),
         CardanoFundingNetworkV1::testnet(42, &"22".repeat(32)).unwrap(),
@@ -479,4 +479,10 @@ fn v2_profile_cannot_mix_roles_or_omit_marsh_creator_binding() {
     profile.allowed_script_hashes.push(script_hash());
     assert!(s.profile_statement(&profile).is_err());
     let _ = owner;
+}
+
+fn test_signing_key() -> SigningKey {
+    let mut seed = zeroize::Zeroizing::new([0; 32]);
+    OsRng.fill_bytes(seed.as_mut());
+    SigningKey::from_bytes(&seed)
 }

@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 castalia-wallet-presentation = { path = "../castalia-wallet-presentation" }
 castalia-wallet-private-files = { path = "../castalia-wallet-private-files" }
-ed25519-dalek = { version = "2.2", features = ["zeroize"] }
+ed25519-dalek = { version = "3.0", features = ["zeroize"] }
 getrandom = "0.2"
 hex = "0.4"
 serde_json = "1"

@@ -94,12 +94,12 @@ impl TaskCustody {
             let value = binding.as_ref().ok_or("task_custody_unavailable")?;
             let current = now()?;
             if value.digest.as_bytes() != requested
-                || !value.description["created_at"]
+                || value.description["created_at"]
                     .as_u64()
-                    .is_some_and(|at| at <= current)
-                || !value.description["maximum_expires_at"]
+                    .is_none_or(|at| at > current)
+                || value.description["maximum_expires_at"]
                     .as_u64()
-                    .is_some_and(|at| current < at)
+                    .is_none_or(|at| current >= at)
             {
                 return Err("task_custody_unavailable");
             }

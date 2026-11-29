@@ -54,7 +54,7 @@ impl SessionKey {
         {
             return Err("invalid_session_profile");
         }
-        let key = SigningKey::generate(&mut OsRng);
+        let key = crate::random_signing_key();
         let public = hex::encode(key.verifying_key().as_bytes());
         Ok(Self {
             key: Some(key),

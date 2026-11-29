@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Update Ed25519 to use the patched Curve25519 release while retaining the existing signature, key export and encrypted Wallet encodings.
+
 - Let the pinned local session helper report the immutable key, installation and deadline of a live temporary custody session before task admission.
 
 - Allow bounded native operator recovery to carry the complete correlated original action so a large approved task can be recovered. Member and browser status retain the 16 KiB limit.
