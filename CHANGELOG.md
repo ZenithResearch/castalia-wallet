@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Update the presentation contract and Core URL parser to 2.5.9 — resolve RUSTSEC-2026-0592 for dependent native verifiers without changing signing formats, custody, trust configuration or stored Wallet data.
+
 - Validate full Castaway public descriptors in the shared core — blocks hidden authority fields in browser/extension imports without treating stored public proofs as trusted membership.
 
 ### Added
