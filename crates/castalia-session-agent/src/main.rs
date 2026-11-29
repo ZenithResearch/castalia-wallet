@@ -11,6 +11,9 @@ use std::{
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
+#[cfg(unix)]
+mod task_custody;
+
 type Result<T> = std::result::Result<T, &'static str>;
 const MAX: usize = 131072;
 
@@ -53,6 +56,10 @@ enum Command {
         session_handle: String,
         call: Value,
     },
+    BindTaskReview {
+        session_handle: String,
+        request_sha256: String,
+    },
     CloseSession {
         session_handle: String,
     },
@@ -61,6 +68,8 @@ struct Agent {
     profile: Profile,
     sessions: HashMap<String, SessionKey>,
     outcomes: HashMap<String, (Vec<u8>, Value)>,
+    #[cfg(unix)]
+    task_custody: Option<task_custody::TaskCustody>,
 }
 fn identifier(value: &str) -> bool {
     value.len() == 32
@@ -93,6 +102,8 @@ impl Agent {
             profile,
             sessions: HashMap::new(),
             outcomes: HashMap::new(),
+            #[cfg(unix)]
+            task_custody: None,
         })
     }
     fn handle(&mut self, raw: &[u8]) -> Result<Value> {
@@ -148,6 +159,30 @@ impl Agent {
                 self.sessions.insert(handle, key);
                 Ok(value)
             }
+            Command::BindTaskReview {
+                session_handle,
+                request_sha256,
+            } => {
+                #[cfg(unix)]
+                {
+                    let custody = self
+                        .task_custody
+                        .as_ref()
+                        .ok_or("task_custody_unavailable")?;
+                    let description = self
+                        .sessions
+                        .get(&session_handle)
+                        .ok_or("session_unavailable")?
+                        .describe_custody(current)?;
+                    custody.bind(session_handle, request_sha256, description)?;
+                    Ok(json!({"bound": true}))
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = (session_handle, request_sha256);
+                    Err("task_custody_unavailable")
+                }
+            }
             Command::ApproveMemberRequest {
                 session_handle,
                 challenge,
@@ -195,6 +230,10 @@ impl Agent {
                 .ok_or("session_unavailable")?
                 .present_call(&call, current),
             Command::CloseSession { session_handle } => {
+                #[cfg(unix)]
+                if let Some(custody) = &self.task_custody {
+                    custody.close(&session_handle);
+                }
                 self.sessions
                     .remove(&session_handle)
                     .ok_or("session_unavailable")?
@@ -210,12 +249,26 @@ fn run() -> Result<()> {
         return Err("profile_required");
     }
     let path = PathBuf::from(args.next().ok_or("profile_required")?);
-    if args.next().is_some() {
-        return Err("invalid_arguments");
-    }
+    let listen_for_task = match args.next().as_deref() {
+        None => false,
+        Some(flag) if flag == std::ffi::OsStr::new("--task-custody") && args.next().is_none() => {
+            true
+        }
+        _ => return Err("invalid_arguments"),
+    };
     let raw = castalia_wallet_private_files::read(&path, 65536).map_err(|_| "unsafe_profile")?;
     let profile: Profile = secs_grant_contract::parse(&raw)?;
     let mut agent = Agent::new(profile)?;
+    if listen_for_task {
+        #[cfg(unix)]
+        {
+            agent.task_custody = Some(task_custody::TaskCustody::listen(
+                &path.with_file_name("custody.sock"),
+            )?);
+        }
+        #[cfg(not(unix))]
+        return Err("task_custody_unavailable");
+    }
     let stdin = io::stdin();
     let mut input = stdin.lock();
     let stdout = io::stdout();

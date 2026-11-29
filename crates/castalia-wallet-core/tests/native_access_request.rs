@@ -121,3 +121,45 @@ fn operator_multi_root_consent_has_a_separate_bounded_budget() {
         .is_err()
     );
 }
+
+#[test]
+fn only_operator_original_result_recovery_gets_the_operator_budget() {
+    use castalia_wallet_core::access_request::{
+        MAX_MEMBER_CHALLENGE_BYTES, MAX_OPERATOR_CHALLENGE_BYTES,
+    };
+    let (wallet, pin, mut challenge) = fixture();
+    let owner = wallet.public_key_hex();
+    let installation = "bb".repeat(16);
+    let original_id = "cc".repeat(16);
+    challenge["operation"] = json!("access.status");
+    challenge["details"] = json!({
+        "action":{"action_id":"dd".repeat(16),"original_action_id":original_id},
+        "original_action":{"action_id":original_id,"request":"a".repeat(MAX_MEMBER_CHALLENGE_BYTES)},
+        "policy_revision":1,
+        "policy_digest_sha256":"ee".repeat(32)
+    });
+    let raw = challenge.to_string();
+    assert!(raw.len() > MAX_MEMBER_CHALLENGE_BYTES);
+    assert!(PreparedAccessRequest::prepare_native(&raw, &owner, &installation, &pin, 100).is_err());
+
+    let at_limit = format!(
+        "{raw}{}",
+        " ".repeat(MAX_OPERATOR_CHALLENGE_BYTES - raw.len())
+    );
+    let prepare = |raw: &str| {
+        PreparedAccessRequest::prepare_native_operator(raw, &owner, &installation, &pin, 100)
+    };
+    assert_eq!(
+        prepare(&raw).unwrap().approve(&wallet, 101).unwrap()["challenge"],
+        challenge
+    );
+    assert!(prepare(&at_limit).is_ok());
+    assert!(prepare(&(at_limit + " ")).is_err());
+    let duplicate = raw.replacen(r#""details":{"#, r#""details":{"policy_revision":1,"#, 1);
+    assert!(prepare(&duplicate).is_err());
+
+    challenge["details"]["action"]["original_action_id"] = json!("ff".repeat(16));
+    assert!(prepare(&challenge.to_string()).is_err());
+    challenge["details"] = json!({"request":"x".repeat(MAX_MEMBER_CHALLENGE_BYTES)});
+    assert!(prepare(&challenge.to_string()).is_err());
+}

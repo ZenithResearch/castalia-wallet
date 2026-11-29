@@ -78,6 +78,19 @@ impl SessionKey {
         self.key.as_ref().ok_or("session_closed")
     }
 
+    /// Read the immutable bounds from the live temporary key's custody.
+    pub fn describe_custody(&self, now: u64) -> Result<Value> {
+        self.current_key(now)?;
+        Ok(json!({
+            "schema": "castalia.session-custody-description.v1",
+            "holder_public_key": self.public,
+            "installation_id": self.installation,
+            "created_at": self.created_at,
+            "maximum_expires_at": self.maximum_expiry,
+            "provider": self.pin
+        }))
+    }
+
     fn receiver_pin(&self, pin: &crate::read_access::IssuerPin) -> Result<()> {
         if pin.issuer != self.pin.issuer
             || pin.key_id != self.pin.key_id

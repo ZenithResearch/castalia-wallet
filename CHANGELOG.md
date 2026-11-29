@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Let the pinned local session helper report the immutable key, installation and deadline of a live temporary custody session before task admission.
+
+- Allow bounded native operator recovery to carry the complete correlated original action so a large approved task can be recovered. Member and browser status retain the 16 KiB limit.
+
 - Add typed v2 holder-session consent and isolated finite-key custody using the versioned secS contract. Preserve existing grants, backups and owner-bootstrap behavior; production exchange remains disabled pending consumer and receiver qualification.
 
 - Package the reconciled public Wallet source as extension 0.0.5; preserve existing custody, recovery and runtime trust profiles.

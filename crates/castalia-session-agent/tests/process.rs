@@ -42,6 +42,9 @@ fn permission() -> c::Permission {
 }
 impl Harness {
     fn start() -> Self {
+        Self::start_with_task_socket(false)
+    }
+    fn start_with_task_socket(task_socket: bool) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("profile.json");
         let (_, pin) = issuer();
@@ -55,9 +58,14 @@ impl Harness {
         )
         .unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_castalia-session-agent"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_castalia-session-agent"));
+        command
             .arg("--profile-file")
-            .arg(path.canonicalize().unwrap())
+            .arg(path.canonicalize().unwrap());
+        if task_socket {
+            command.arg("--task-custody");
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -115,6 +123,43 @@ fn process_creation_is_explicit_idempotent_and_has_no_key_export() {
         h.request(json!({"operation":"create_session","expires_at":end,"seed":"untrusted"}))["ok"],
         false
     );
+}
+
+#[test]
+fn task_socket_exposes_only_the_exact_live_native_custody() {
+    use std::os::unix::net::UnixStream;
+
+    let mut h = Harness::start_with_task_socket(true);
+    let end = clock() + 300;
+    let session =
+        h.request(json!({"operation":"create_session","expires_at":end}))["value"].clone();
+    let handle = &session["session_handle"];
+    let digest = "89".repeat(32);
+    let path = h._directory.path().join("custody.sock");
+    let describe = |requested: &str| -> Option<Value> {
+        let mut socket = UnixStream::connect(&path).unwrap();
+        writeln!(socket, "{requested}").unwrap();
+        let mut line = String::new();
+        BufReader::new(socket).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).ok()
+    };
+    assert!(describe(&digest).is_none());
+    let bound = h.request(
+        json!({"operation":"bind_task_review","session_handle":handle,"request_sha256":digest}),
+    );
+    assert_eq!(bound["value"], json!({"bound":true}));
+    let result = describe(&digest).unwrap();
+    assert_eq!(result["maximum_expires_at"], end);
+    assert_eq!(result["holder_public_key"], session["holder_public_key"]);
+    assert_eq!(result["installation_id"], session["installation_id"]);
+    assert!(describe(&"98".repeat(32)).is_none());
+    assert_eq!(h.request(json!({"operation":"bind_task_review","session_handle":handle,"request_sha256":"98".repeat(32)}))["error"],
+        "task_custody_already_bound");
+    assert_eq!(
+        h.request(json!({"operation":"close_session","session_handle":handle}))["ok"],
+        true
+    );
+    assert!(describe(&digest).is_none());
 }
 
 #[test]

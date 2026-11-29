@@ -53,6 +53,18 @@ fn session() -> SessionKey {
 }
 
 #[test]
+fn native_custody_description_obeys_the_immutable_clock_window() {
+    let mut session = session();
+    assert!(session.describe_custody(999).is_err());
+    let start = session.describe_custody(1000).unwrap();
+    assert_eq!(start["maximum_expires_at"], 4600);
+    assert_eq!(session.describe_custody(4599).unwrap(), start);
+    assert!(session.describe_custody(4600).is_err());
+    session.close();
+    assert!(session.describe_custody(1001).is_err());
+}
+
+#[test]
 fn fresh_identity_native_grant_and_proof_are_verified_by_secs() {
     let mut first = session();
     let second = session();
