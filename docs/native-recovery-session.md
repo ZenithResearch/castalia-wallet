@@ -1,5 +1,17 @@
 # Shared recovery session and native preview
 
+Native operator status can carry the complete original action within the
+operator envelope budget. Larger status challenges require the matching
+original action and policy context. Member and browser status retain the
+16,384-byte limit.
+
+The local task broker can opt into a read-only custody socket on
+`castalia-session-agent`. The helper binds one exact task digest to the
+session it created. It reports the public key, installation, exact issuer
+pin, and immutable custody window. The owner RPC authenticates the socket peer
+against the locally registered native executable before using the reply.
+Expiry, session closure and process exit end the live custody evidence.
+
 The native Zenith iOS app and public Castalia Web use `castalia-wallet-core::recovery_session::RecoverySession`. The core and presentation crates are MIT licensed. The native C ABI is a host integration boundary; these operations are not application provider capabilities and do not change the generic presentation signing contract or desktop extension UI.
 
 ## Compatibility inventory

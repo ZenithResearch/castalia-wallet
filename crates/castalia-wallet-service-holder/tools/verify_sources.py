@@ -25,7 +25,9 @@ PRIVATE_FILES_SHA256 = {
 # bindings; native custody/holder exports stay unchanged. Registry bytes are unchanged.
 # The finite session helper adds one workspace member and a locked local package;
 # all registry versions and immutable standalone holder exports remain pinned.
-GENERIC_LOCK_SHA256 = '22018d39753aee9f93f6b6e05ca4d4f87dd4b236b124d77091695ea5f9aea37f'
+# The generic workspace uses patched URL and Curve25519 releases;
+# the independent, immutable standalone holder exports are unchanged.
+GENERIC_LOCK_SHA256 = '0953579e700891d53df25f274f9c884bb35e9f8e0f90a82cf2ea660a9518c115'
 GENERIC_GUARD_SHA256 = '1bbbb3fad42cf2b8e5bc237ca2a4b02131208cccfa17e81cd34645ff28abbc4b'
 PACKAGE = 'crates/castalia-wallet-service-holder'
 VENDOR = 'vendor/secS-magik-7e32f13'

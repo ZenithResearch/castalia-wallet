@@ -251,17 +251,21 @@ impl OpenedWallet {
     }
 }
 
+fn random_signing_key() -> SigningKey {
+    let mut seed = Zeroizing::new([0_u8; 32]);
+    OsRng.fill_bytes(seed.as_mut());
+    SigningKey::from_bytes(&seed)
+}
+
 pub fn create_wallet(
     passphrase: &str,
     created_at: u64,
 ) -> Result<(OpenedWallet, Zeroizing<String>)> {
-    let mut seed = Zeroizing::new([0_u8; 32]);
+    let signing_key = random_signing_key();
     let mut salt = [0_u8; 16];
     let mut nonce = [0_u8; 12];
-    OsRng.fill_bytes(seed.as_mut());
     OsRng.fill_bytes(&mut salt);
     OsRng.fill_bytes(&mut nonce);
-    let signing_key = SigningKey::from_bytes(&seed);
     let encoded = encrypt_wallet(&signing_key, passphrase, created_at, salt, nonce)?;
     Ok((
         OpenedWallet::from_signing_key(signing_key, created_at),

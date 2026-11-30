@@ -11,7 +11,7 @@ use castalia_wallet_core::{
     },
 };
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde_json::{Value, json};
 use std::{
     io::Write,
@@ -240,7 +240,7 @@ fn prepare(s: &mut FundingFixtureSession, owner: &SigningKey, tx: &str) -> Strin
 }
 #[test]
 fn fresh_fixture_is_distinct_and_exposes_only_public_account() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let a = new_session(&owner, Duration::from_secs(30));
     let b = new_session(&owner, Duration::from_secs(30));
     assert_ne!(a.info().session_id, b.info().session_id);
@@ -255,7 +255,7 @@ fn fresh_fixture_is_distinct_and_exposes_only_public_account() {
 }
 #[test]
 fn actual_derived_payment_witness_verifies_and_handle_is_single_use() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     install(&mut s, &owner);
     let tx = transaction(&s, "valid");
@@ -284,8 +284,8 @@ fn actual_derived_payment_witness_verifies_and_handle_is_single_use() {
 }
 #[test]
 fn untrusted_owner_wrong_body_and_review_substitution_cannot_prepare() {
-    let owner = SigningKey::generate(&mut OsRng);
-    let outsider = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
+    let outsider = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     install(&mut s, &owner);
     let tx = transaction(&s, "valid");
@@ -317,7 +317,7 @@ fn untrusted_owner_wrong_body_and_review_substitution_cannot_prepare() {
 }
 #[test]
 fn denies_malformed_duplicate_unsupported_and_nonfunding_transactions_without_witness() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     install(&mut s, &owner);
     for mode in [
@@ -348,7 +348,7 @@ fn denies_malformed_duplicate_unsupported_and_nonfunding_transactions_without_wi
 }
 #[test]
 fn original_nonminimal_body_bytes_are_bound_not_canonicalized() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     install(&mut s, &owner);
     let normal = transaction(&s, "valid");
@@ -367,7 +367,7 @@ fn original_nonminimal_body_bytes_are_bound_not_canonicalized() {
 }
 #[test]
 fn profile_is_pinned_once_and_context_updates_and_epoch_invalidation_remove_handles() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     install(&mut s, &owner);
     let p = profile();
@@ -397,7 +397,7 @@ fn profile_is_pinned_once_and_context_updates_and_epoch_invalidation_remove_hand
 }
 #[test]
 fn cancellation_expiry_and_cross_session_handle_reuse_reject() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = new_session(&owner, Duration::from_millis(1));
     install(&mut s, &owner);
     let tx = transaction(&s, "valid");
@@ -416,8 +416,8 @@ fn cancellation_expiry_and_cross_session_handle_reuse_reject() {
 }
 #[test]
 fn denies_profile_context_and_signature_replay() {
-    let owner = SigningKey::generate(&mut OsRng);
-    let outsider = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
+    let outsider = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     let p = profile();
     let st = s.profile_statement(&p).unwrap();
@@ -449,7 +449,7 @@ fn denies_profile_context_and_signature_replay() {
 }
 #[test]
 fn native_transport_rejects_import_commands_and_closes_on_oversized_framing() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut child = Command::new(env!("CARGO_BIN_EXE_castalia-cardano-funding-fixture"))
         .args([
             "--owner-verification-key",
@@ -482,7 +482,7 @@ fn native_transport_rejects_import_commands_and_closes_on_oversized_framing() {
 
 #[test]
 fn caps_preparations_and_rejects_unsafe_generation_and_profile_shapes() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     install(&mut s, &owner);
     assert!(s.context_statement(u64::MAX, &"33".repeat(32)).is_err());
@@ -506,7 +506,7 @@ fn caps_preparations_and_rejects_unsafe_generation_and_profile_shapes() {
 
 #[test]
 fn accepts_actual_inline_datum_wrapper_but_rejects_nonbyte_tag24() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     install(&mut s, &owner);
     assert!(s.inspect(&transaction(&s, "inline-datum")).is_ok());
@@ -515,7 +515,7 @@ fn accepts_actual_inline_datum_wrapper_but_rejects_nonbyte_tag24() {
 
 #[test]
 fn identical_action_data_at_distinct_offsets_compares_semantically() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     install(&mut s, &owner);
     let inspected = s.inspect(&transaction(&s, "multiple-restore")).unwrap();
@@ -523,7 +523,7 @@ fn identical_action_data_at_distinct_offsets_compares_semantically() {
 }
 #[test]
 fn pending_preparations_are_bounded_and_cancel_frees_one_slot() {
-    let owner = SigningKey::generate(&mut OsRng);
+    let owner = test_signing_key();
     let mut s = new_session(&owner, Duration::from_secs(30));
     install(&mut s, &owner);
     let mut handles = Vec::new();
@@ -543,4 +543,10 @@ fn pending_preparations_are_bounded_and_cancel_frees_one_slot() {
         .unwrap()
         .handle;
     assert!(s.approve(&handle).is_ok());
+}
+
+fn test_signing_key() -> SigningKey {
+    let mut seed = zeroize::Zeroizing::new([0; 32]);
+    OsRng.fill_bytes(seed.as_mut());
+    SigningKey::from_bytes(&seed)
 }

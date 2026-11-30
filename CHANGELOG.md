@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Update Ed25519 to use the patched Curve25519 release while retaining the existing signature, key export and encrypted Wallet encodings.
+
+- Let the pinned local session helper report the immutable key, installation and deadline of a live temporary custody session before task admission.
+
+- Allow bounded native operator recovery to carry the complete correlated original action so a large approved task can be recovered. Member and browser status retain the 16 KiB limit.
+
 - Add typed v2 holder-session consent and isolated finite-key custody using the versioned secS contract. Preserve existing grants, backups and owner-bootstrap behavior; production exchange remains disabled pending consumer and receiver qualification.
 
 - Package the reconciled public Wallet source as extension 0.0.5; preserve existing custody, recovery and runtime trust profiles.
@@ -38,6 +44,8 @@
 - Add Wallet Core 0.4 reusable provider grants with the shared secS verifier, encrypted reviewed storage and grant backups. The same Wallet can derive equal or narrower finite credentials; onward delegation remains disabled. Existing formats retain their bytes. The new populated local-state snapshot requires the new Core, and live qualification is still pending.
 
 ### Fixed
+
+- Update the presentation contract and Core URL parser to 2.5.9 — resolve RUSTSEC-2026-0592 for dependent native verifiers without changing signing formats, custody, trust configuration or stored Wallet data.
 
 - Keep grant backup conflict checks compatible with the pinned Rust1.85.1 toolchain, without changing conflict rejection or storage behavior.
 

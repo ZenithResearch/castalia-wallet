@@ -54,7 +54,7 @@ impl SessionKey {
         {
             return Err("invalid_session_profile");
         }
-        let key = SigningKey::generate(&mut OsRng);
+        let key = crate::random_signing_key();
         let public = hex::encode(key.verifying_key().as_bytes());
         Ok(Self {
             key: Some(key),
@@ -76,6 +76,19 @@ impl SessionKey {
             return Err("session_expired");
         }
         self.key.as_ref().ok_or("session_closed")
+    }
+
+    /// Read the immutable bounds from the live temporary key's custody.
+    pub fn describe_custody(&self, now: u64) -> Result<Value> {
+        self.current_key(now)?;
+        Ok(json!({
+            "schema": "castalia.session-custody-description.v1",
+            "holder_public_key": self.public,
+            "installation_id": self.installation,
+            "created_at": self.created_at,
+            "maximum_expires_at": self.maximum_expiry,
+            "provider": self.pin
+        }))
     }
 
     fn receiver_pin(&self, pin: &crate::read_access::IssuerPin) -> Result<()> {

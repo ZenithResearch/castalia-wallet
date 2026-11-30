@@ -50,20 +50,44 @@ fn portable(value: &Value, depth: usize) -> bool {
         _ => true,
     }
 }
+// Protected native recovery carries the original action verbatim. Restrict
+// the larger envelope to a correlated original; ordinary status is still small.
+fn original_result_recovery(details: &Value) -> bool {
+    details.as_object().is_some_and(|object| {
+        object.len() == 4
+            && details["policy_revision"]
+                .as_u64()
+                .is_some_and(|revision| revision > 0)
+            && details["policy_digest_sha256"]
+                .as_str()
+                .is_some_and(|digest| hex_id(digest, 64))
+            && details["action"]["action_id"]
+                .as_str()
+                .is_some_and(|id| hex_id(id, 32))
+            && details["action"]["original_action_id"]
+                .as_str()
+                .is_some_and(|id| {
+                    hex_id(id, 32) && details["original_action"]["action_id"].as_str() == Some(id)
+                })
+    })
+}
 fn parse_challenge(
     raw: &str,
     owner: &str,
     installation: &str,
     expected_receiver: &str,
     now: u64,
+    operator: bool,
 ) -> Result<Challenge> {
     let value: Value = parse(raw.as_bytes(), MAX_OPERATOR_CHALLENGE_BYTES)?;
     if !portable(&value, 0) {
         return Err("invalid_access_request");
     }
     let c: Challenge = serde_json::from_value(value).map_err(|_| "invalid_access_request")?;
-    if matches!(c.operation.as_str(), "access.request" | "access.status")
-        && raw.len() > MAX_MEMBER_CHALLENGE_BYTES
+    if raw.len() > MAX_MEMBER_CHALLENGE_BYTES
+        && (c.operation == "access.request"
+            || c.operation == "access.status"
+                && !(operator && original_result_recovery(&c.details)))
     {
         return Err("invalid_access_request");
     }
@@ -118,7 +142,7 @@ impl PreparedAccessRequest {
         if caller.kind != "browser" {
             return Err("invalid_access_request");
         }
-        let c = parse_challenge(raw, owner, installation, &caller.id, now)?;
+        let c = parse_challenge(raw, owner, installation, &caller.id, now, false)?;
         if !pins
             .iter()
             .any(|p| p.issuer == c.issuer && p.callers.contains(caller))
@@ -161,7 +185,7 @@ impl PreparedAccessRequest {
         now: u64,
         operator: bool,
     ) -> Result<Self> {
-        let c = parse_challenge(raw, owner, installation, &pin.receiver, now)?;
+        let c = parse_challenge(raw, owner, installation, &pin.receiver, now, operator)?;
         if c.issuer != pin.issuer
             || !hex_id(&pin.public_key, 64)
             || pin.key_id.is_empty()

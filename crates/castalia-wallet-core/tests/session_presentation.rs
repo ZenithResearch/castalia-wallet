@@ -6,7 +6,7 @@ use base64::{
 use castalia_wallet_core::recovery_session::RecoverySession;
 use castalia_wallet_presentation::{Caller, TrustPin, canonical_json, digest, verify_presentation};
 use ed25519_dalek::{Signer as _, SigningKey};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde_json::{Value, json};
 const NOW: u64 = 1_800_000_000;
 fn call(s: &mut RecoverySession, v: Value) -> Value {
@@ -53,7 +53,7 @@ impl Fixture {
             json!({"operation":"verify_backup","file":recovery["file"],"password":"fixture password 123"}),
         );
         commit(&mut s, p);
-        let issuer = SigningKey::generate(&mut OsRng);
+        let issuer = test_signing_key();
         let public = hex::encode(issuer.verifying_key().as_bytes());
         let p = call(
             &mut s,
@@ -239,4 +239,10 @@ fn backup_membership_and_explicit_pinned_caller_are_required() {
     commit(&mut empty, p);
     assert!(empty.invoke(&json!({"operation":"approve_presentation_trust","config":{"schema":"castalia.wallet-presentation-trust.v1","caller":f.caller,"pins":f.pins}}).to_string()).is_err());
     assert!(empty.invoke(&json!({"operation":"prepare_credential_presentation","request":f.request(),"now":NOW}).to_string()).is_err());
+}
+
+fn test_signing_key() -> SigningKey {
+    let mut seed = zeroize::Zeroizing::new([0; 32]);
+    OsRng.fill_bytes(seed.as_mut());
+    SigningKey::from_bytes(&seed)
 }
