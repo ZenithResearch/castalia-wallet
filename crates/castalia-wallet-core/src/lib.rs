@@ -33,7 +33,16 @@ pub mod recovery_session;
 pub mod wallet_identities;
 pub mod web_compat;
 pub use web_compat::WebWalletCustody;
+
+#[wasm_bindgen(js_name = verifySignedSelectedClaims)]
+pub fn verify_signed_selected_claims_wasm(raw: &str) -> core::result::Result<String, JsValue> {
+    let payload = verify_signed_selected_claims(raw).map_err(js_closed)?;
+    serde_json::to_string(&payload).map_err(|error| js_closed(closed(error)))
+}
+
 mod resource_owner;
+mod signed_selected_claims;
+pub use signed_selected_claims::verify_signed_selected_claims;
 
 #[wasm_bindgen]
 pub fn wallet_core_version() -> String {

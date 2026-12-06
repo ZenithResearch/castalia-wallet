@@ -579,6 +579,17 @@ impl WebWalletCustody {
     pub fn join(&self) -> core::result::Result<Vec<u8>, JsValue> {
         Ok(self.wallet()?.sign_zenith_membership_join().to_vec())
     }
+    #[wasm_bindgen(js_name=signSelectedClaims)]
+    pub fn sign_selected_claims(
+        &self,
+        encrypted_profile: &str,
+        approved_claims: &str,
+        created_at: u64,
+    ) -> core::result::Result<String, JsValue> {
+        self.wallet()?
+            .sign_selected_claims(encrypted_profile.as_bytes(), approved_claims, created_at)
+            .map_err(js_closed)
+    }
     #[wasm_bindgen(js_name=signScopedMembershipJoin)]
     pub fn scoped_join(&self, scope: &str) -> core::result::Result<Vec<u8>, JsValue> {
         self.wallet()?
