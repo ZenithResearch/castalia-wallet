@@ -599,6 +599,14 @@ pub fn import(wallet: &OpenedWallet, raw: &str, password: &str, trust: &Trust) -
         return Err("file_too_large");
     }
     let v = parse_unique(raw)?;
+    if v["schema"] == crate::web_compat::CASTAWAY_WALLET_SCHEMA {
+        let plaintext = wallet
+            .import_wallet_castaway(raw.as_bytes())
+            .map_err(|_| "data_file_invalid")?;
+        let contents = parse_unique(&plaintext)?;
+        validate(wallet, &contents, trust)?;
+        return Ok(contents);
+    }
     exact(
         &v,
         &[

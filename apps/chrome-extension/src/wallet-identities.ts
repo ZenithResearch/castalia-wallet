@@ -12,7 +12,42 @@ async function refresh(){const current=generation;const result=await send({type:
 function clearEdit(){editing=null;get<HTMLFormElement>('identity-form').reset();get('edit-heading').textContent='Add identity';get('cancel-edit').hidden=true}
 get('cancel-edit').onclick=clearEdit
 get<HTMLFormElement>('identity-form').onsubmit=event=>{event.preventDefault();const before=records;if(!before)return;const record:WalletIdentityRecord={accountId:editing??crypto.randomUUID(),kind:get<HTMLSelectElement>('kind').value as WalletIdentityRecord['kind'],label:get<HTMLInputElement>('label').value,identifier:get<HTMLInputElement>('identifier').value,server:get<HTMLInputElement>('server').value};void run(async()=>{await send({type:'WALLET_IDENTITIES_SAVE',expected_revision:revision,identities:{...before,accounts:[...before.accounts.filter(a=>a.accountId!==record.accountId),record]}});clearEdit();await refresh();get('notice').textContent='Identity saved locally. Save a Castaway file to carry it to another Wallet.'})}
-get<HTMLFormElement>('import-form').onsubmit=event=>{event.preventDefault();const file=get<HTMLInputElement>('file').files?.[0],password=get<HTMLInputElement>('import-password').value;get<HTMLInputElement>('import-password').value='';const current=++generation;clearReview();void run(async()=>{if(!file||file.size>1_048_576)throw Error('Choose a Castaway file no larger than 1 MiB.');const p=await send({type:'WALLET_IDENTITIES_REVIEW',file:await file.text(),password});if(current!==generation)return;token=p.token;list(get('review-accounts'),p.identities);feedList(get('review-incoming-feeds'),p.feeds.incoming);feedList(get('review-preserved-feeds'),p.feeds.preserved);get('summary').textContent=`${p.identities.accounts.length} account description(s) after merging; ${p.proofCount} retained membership proof(s); ${p.feeds.combined?.subscriptions.length??0} source(s) and ${p.feeds.combined?.collections.length??0} collection(s) after merging. ${p.profileReplaced?'Your profile will be replaced by the imported profile.':'Your profile stays the same.'} Conflicting identities, sources or collections stop the import.`;get('review').hidden=false;get('notice').textContent='Review the data before importing.'})}
+const importFile = get<HTMLInputElement>('file');
+const importPassword = get<HTMLInputElement>('import-password');
+const passwordLabel = get('import-password-label');
+const reviewFile = get<HTMLButtonElement>('review-file');
+const legacyFileSchemas = ['castalia.castaway.v1', 'castalia.castaway.v2', 'castalia.castaway.v3'];
+let selectedFile: { file: File; raw: string; needsPassword: boolean } | null = null;
+importFile.onchange = () => {
+  generation++;
+  clearReview();
+  selectedFile = null;
+  reviewFile.disabled = true;
+  passwordLabel.hidden = true;
+  importPassword.required = false;
+  importPassword.disabled = true;
+  importPassword.value = '';
+  const file = importFile.files?.[0];
+  if (!file) return;
+  void (async () => {
+    if (file.size > 1_048_576) throw Error('Choose a Castaway file no larger than 1 MiB.');
+    const raw = await file.text();
+    if (importFile.files?.[0] !== file) return;
+    const schema = (JSON.parse(raw) as { schema?: unknown })?.schema;
+    const needsPassword = typeof schema === 'string' && legacyFileSchemas.includes(schema);
+    if (!needsPassword && schema !== 'castalia.castaway-wallet.v1')
+      throw Error('Unsupported Castaway file format.');
+    selectedFile = { file, raw, needsPassword };
+    passwordLabel.hidden = !needsPassword;
+    importPassword.disabled = !needsPassword;
+    importPassword.required = needsPassword;
+    reviewFile.disabled = false;
+  })().catch((error: unknown) => {
+    if (importFile.files?.[0] === file)
+      get('notice').textContent = error instanceof Error ? error.message : 'Could not read this Castaway file.';
+  });
+};
+get<HTMLFormElement>('import-form').onsubmit=event=>{event.preventDefault();const selection=selectedFile;if(!selection||importFile.files?.[0]!==selection.file)return;const password=selection.needsPassword?importPassword.value:'';importPassword.value='';const current=++generation;clearReview();void run(async()=>{const p=await send({type:'WALLET_IDENTITIES_REVIEW',file:selection.raw,password});if(current!==generation)return;token=p.token;list(get('review-accounts'),p.identities);feedList(get('review-incoming-feeds'),p.feeds.incoming);feedList(get('review-preserved-feeds'),p.feeds.preserved);get('summary').textContent=`${p.identities.accounts.length} account description(s) after merging; ${p.proofCount} retained membership proof(s); ${p.feeds.combined?.subscriptions.length??0} source(s) and ${p.feeds.combined?.collections.length??0} collection(s) after merging. ${p.profileReplaced?'Your profile will be replaced by the imported profile.':'Your profile stays the same.'} Conflicting identities, sources or collections stop the import.`;get('review').hidden=false;get('notice').textContent='Review the data before importing.'})}
 get('confirm').onclick=()=>{const reviewed=token;if(!reviewed)return;clearReview();void run(async()=>{await send({type:'WALLET_IDENTITIES_CONFIRM',token:reviewed});await refresh();get('notice').textContent='Reviewed data imported. Provider sessions and permissions are unchanged.'})}
 get('cancel').onclick=()=>{generation++;clearReview();void send({type:'WALLET_IDENTITIES_CANCEL'});get('notice').textContent='Import cancelled. Existing data was preserved.'}
 get<HTMLFormElement>('export-form').onsubmit=event=>{event.preventDefault();const password=get<HTMLInputElement>('export-password').value;get<HTMLInputElement>('export-password').value='';const current=generation;void run(async()=>{const result=await send({type:'WALLET_IDENTITIES_EXPORT',password});if(current!==generation)return;const url=URL.createObjectURL(new Blob([result.file],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='Castalia.castaway';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);get('notice').textContent='Castaway download requested. Keep your separate recovery backup.'})}

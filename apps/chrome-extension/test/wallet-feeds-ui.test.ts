@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs'
 test('Wallet UI displays incoming and preserved feed metadata as text and clears it on cancellation or lock',async()=>{
   const section=JSON.parse(readFileSync(new URL('../../../contracts/feeds/v1/section.json',import.meta.url),'utf8'))
   class Element{
-    children:Element[]=[];textContent='';hidden=false;disabled=false;value='';files:any[]=[];type='';onclick:any;onsubmit:any
+    children:Element[]=[];textContent='';hidden=false;disabled=false;value='';files:any[]=[];type='';onclick:any;onsubmit:any;onchange:any
     constructor(readonly tag='div'){}
     replaceChildren(){this.children=[];this.textContent=''}
     append(...children:Element[]){this.children.push(...children)}
@@ -36,9 +36,11 @@ test('Wallet UI displays incoming and preserved feed metadata as text and clears
     await import('../src/wallet-identities.js?feed-ui-test')
     await settle()
     assert.ok(get('saved-feeds').text.includes('Already stored'))
-    get('file').files=[{size:100,text:async()=>'synthetic encrypted file'}]
-    get('import-password').value='synthetic public password'
+    get('file').files=[{size:100,text:async()=>JSON.stringify({schema:'castalia.castaway-wallet.v1'})}]
+    get('file').onchange();await settle()
+    assert.equal(get('import-password-label').hidden,true)
     get('import-form').onsubmit({preventDefault(){}});await settle()
+    assert.equal(messages.find(message=>message.type==='WALLET_IDENTITIES_REVIEW').password,'')
     assert.ok(get('review-incoming-feeds').text.includes(section.subscriptions[0].url))
     assert.ok(get('review-incoming-feeds').text.includes(JSON.stringify(section.subscriptions[0].title)))
     assert.ok(get('review-preserved-feeds').text.includes('Already stored'))

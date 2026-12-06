@@ -32,6 +32,7 @@ ed25519-dalek = { version = "3.0", features = ["pkcs8", "zeroize"] }
 fips204 = { version = "=0.4.6", default-features = false, features = ["ml-dsa-65"] }
 getrandom = { version = "0.2", features = ["js"] }
 hex = "0.4"
+hkdf = "0.12"
 # Already locked transitively; needed to zeroize WASM buffers after copying the approved DEK.
 js-sys = "=0.3.104"
 k256 = { version = "0.13", default-features = false, features = ["alloc", "arithmetic"] }

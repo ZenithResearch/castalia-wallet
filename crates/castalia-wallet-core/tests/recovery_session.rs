@@ -432,3 +432,61 @@ fn native_operator_consent_is_explicit_one_shot_and_lifecycle_bound() {
         .is_err()
     );
 }
+
+#[test]
+fn native_host_exports_and_stages_a_wallet_encrypted_file_without_a_data_password() {
+    let mut source = RecoverySession::new();
+    let preview = create(&mut source);
+    commit(&mut source, &preview);
+    let recovery = call(
+        &mut source,
+        json!({"operation":"export_recovery","password":"backup password 123"}),
+    );
+    let export = call(
+        &mut source,
+        json!({"operation":"export_wallet_data","exported_at":2}),
+    );
+    let envelope: serde_json::Value =
+        serde_json::from_str(export["file"].as_str().unwrap()).unwrap();
+    assert_eq!(envelope["schema"], "castalia.castaway-wallet.v1");
+    assert!(envelope.get("ownerPublicKey").is_none());
+
+    let mut restored = RecoverySession::new();
+    let preview = call(
+        &mut restored,
+        json!({
+            "operation":"prepare_restore","file":recovery["file"],"file_password":"backup password 123",
+            "password":"new device password","expected_revision":0,"data_file":export["file"]
+        }),
+    );
+    commit(&mut restored, &preview);
+    let summary = call(&mut restored, json!({"operation":"data_summary"}));
+    assert_eq!(
+        summary["contents"]["sections"]["identity"]["subject"]["memberKey"],
+        preview["public_key"]
+    );
+    assert!(summary["active_membership"].is_null());
+    call(
+        &mut restored,
+        json!({"operation":"prepare_data","file":export["file"]}),
+    );
+    let old_export = call(
+        &mut source,
+        json!({"operation":"export_data","password":"legacy data password","exported_at":3}),
+    );
+    assert_eq!(
+        restored.invoke(&json!({"operation":"prepare_data","file":old_export["file"]}).to_string()),
+        Err("invalid_request")
+    );
+    assert!(
+        restored
+            .invoke(r#"{"operation":"export_wallet_data","exported_at":9007199254740992}"#)
+            .is_err()
+    );
+    call(&mut restored, json!({"operation":"lock"}));
+    assert!(
+        restored
+            .invoke(r#"{"operation":"export_wallet_data","exported_at":4}"#)
+            .is_err()
+    );
+}

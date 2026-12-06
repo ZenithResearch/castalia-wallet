@@ -641,6 +641,24 @@ impl WasmWallet {
             .map(|v| v.to_string())
             .map_err(js_closed)
     }
+    #[wasm_bindgen(js_name = exportWalletCastaway)]
+    pub fn export_wallet_castaway(&self, value: &str) -> core::result::Result<String, JsValue> {
+        self.inner
+            .as_ref()
+            .ok_or_else(|| js_closed(CustodyError::InvalidWalletFile))?
+            .export_wallet_castaway(value)
+            .map(|v| v.to_string())
+            .map_err(js_closed)
+    }
+    #[wasm_bindgen(js_name = importWalletCastaway)]
+    pub fn import_wallet_castaway(&self, value: &[u8]) -> core::result::Result<String, JsValue> {
+        self.inner
+            .as_ref()
+            .ok_or_else(|| js_closed(CustodyError::InvalidWalletFile))?
+            .import_wallet_castaway(value)
+            .map(|v| v.to_string())
+            .map_err(js_closed)
+    }
     #[wasm_bindgen(js_name = wrapFilesKey)]
     pub fn wrap_files_key(
         &self,

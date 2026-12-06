@@ -42,6 +42,38 @@ A recovery file is not a miniature Castaway vault, and Castaway is not an extens
 
 This is a custody and artifact-semantics boundary, not an unlinkability claim. The current chain accounts share one deterministic wallet root and may be linked to the Member Key through membership-payment activity. The separation still prevents a routine data export from becoming spend authority or an additional recovery path.
 
+## Default encryption for personal exports
+
+Wallet-derived AES-256-GCM is the selected default for a personal `.castaway` export. The owner can open the copy in a compatible wallet after restoring and unlocking the same wallet identity on another device. Export happens separately from wallet creation and membership issuance, and the default requires no export passphrase. This records the design decision ahead of implementation and wire-format qualification.
+
+Wallet custody generates a fresh OS-random 256-bit data key for each export. It encrypts the contents with AES-256-GCM and uses a dedicated wrapping key derived from the wallet recovery root by HKDF-SHA-256 to protect the data key. The wrapping context is distinct from local profile protection, wallet custody, signing and chain-account derivation. The envelope carries the wrapped data key, ciphertext and the authenticated format, suite and key-version metadata needed by a reader. The Member Key, profile and membership identifiers belong inside the encrypted contents. Before enabling the writer, specify the canonical encoding, domain labels, associated data and nonce uniqueness for both encryption layers. Use a distinct envelope identifier because the existing v2 and v3 identifiers already name contents profiles. [HKDF specification](https://www.rfc-editor.org/rfc/rfc5869.html) · [GCM specification](https://csrc.nist.gov/pubs/sp/800/38/d/final)
+
+For a personal copy, the owner already holds a high-entropy secret and can bring it to a second device through wallet recovery. In an offline attack on a stolen export, generic quantum search for an ideal 256-bit key takes on the order of `2^128` reversible key checks. This figure describes generic key search. Concrete attack cost depends on the cipher, key derivation and custody. Anyone who obtains the wallet recovery root and the file can decrypt it. Keeping only the data export leaves the owner dependent on their separate wallet recovery material. [Grover search bound](https://arxiv.org/abs/quant-ph/9711070) · [AES key-search resource estimates](https://arxiv.org/abs/1512.04965)
+
+X-Wing combines X25519 and ML-KEM-768 for a different use case. A sender can encrypt to a recipient using the recipient's public key. If a sufficiently capable quantum attacker solves the X25519 discrete logarithm, confidentiality against that attack still relies on ML-KEM-768 and the combiner. NIST assigns ML-KEM-768 to Category 3, whose reference is AES-192 key search. AES-256 key search is the Category 5 reference. These benchmarks give security targets, and the concrete ordering of attack costs remains unproven. A same-wallet export can wrap its data key with the wallet-derived secret. X-Wing remains a candidate for a future recipient-encrypted export profile. [X-Wing specification](https://www.ietf.org/archive/id/draft-connolly-cfrg-xwing-kem-11.html#section-6) · [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) · [NIST category definitions](https://csrc.nist.gov/Projects/Post-Quantum-Cryptography/Post-Quantum-Cryptography-Standardization/Evaluation-Criteria/Security-%28Evaluation-Criteria%29)
+
+Preserve reads of existing Argon2id + AES-256-GCM passphrase exports. That profile derives the file key from the export passphrase and can remain available for compatibility with older readers. Qualify the versioned wallet-derived profile with a fresh-device restore and import, legacy-file readback, and rejection of tampered headers and files opened with the wrong wallet before changing the default writer. The export profile applies to data confidentiality. The Dregg-compatible Ed25519 and ML-DSA-65 signing identity and the separate `.castalia-recovery` artifact retain their own contracts. [Dregg Hybrid Identity](dregg-hybrid-identity.md)
+
+The initial profile covers local file export and restore. The envelope is transport-neutral. This scope supports work on Marsh, Kettle and grant funding without changing funding signatures, authorization, or recovery.
+
+### Wallet-encrypted envelope
+
+The new envelope schema is `castalia.castaway-wallet.v1`. It wraps existing supported v1/v2 contents and leaves the existing passphrase envelope IDs in place. It uses an exact JSON object with `schema`, `suite` (`HKDF-SHA-256+A256GCM`), `keyVersion` (integer 1), `salt`, `wrapNonce`, `aead`, `wrappedKey` and `ciphertext`. The `aead` object contains `name` (`AES-256-GCM`), `nonce` and `tagBits` (integer 128). Binary values use canonical unpadded base64url. Readers reject duplicate or additional fields, unsupported versions, and files larger than 1 MiB.
+
+- Derive the 32-byte wrapping key using HKDF-SHA-256 with the 32-byte recovery root as input key material, a fresh 32-byte salt and the ASCII info string `castalia/castaway-wallet/wrapping/v1`. This gives each export a separately derived wrapping key.
+- Wrap a fresh random 32-byte data key with AES-256-GCM and a fresh 12-byte `wrapNonce`. The associated data is RFC 8785 canonical JSON for the envelope excluding `wrappedKey` and `ciphertext`. Encode the wrapped key and its appended 16-byte authentication tag as `wrappedKey`.
+- Encrypt the canonical JSON contents with AES-256-GCM and a fresh 12-byte `aead.nonce`, using the data key only for this payload. The associated data is canonical JSON for the envelope excluding `ciphertext`, including `wrappedKey`. Encode the encrypted contents and appended 16-byte tag as `ciphertext`. Validate the decrypted contents and owner binding before importing.
+
+Roll out and qualify readers before enabling the default writer. Verify restoration on a fresh device, legacy-file imports, and unchanged signing public keys and Dregg key commitments. Use disposable identities for interoperability fixtures.
+
+### Deferred backup and sharing designs
+
+The following notes capture future design questions. The local export and funding slice covers no relay infrastructure, hosted locator, collection rotation interface, extra passphrase mode, recipient encryption, or messaging.
+
+An opt-in encrypted backup can publish explicitly selected data to Nostr. A clean device needs a way to rediscover the encrypted index. Treat relay copies as persistent and relay retention as uncertain. Keep collection names and item metadata encrypted, and review what publisher keys, tags, timing and sizes reveal. For incremental backups, use a new wrapped data key per item revision, and maintain wrapping-key versions across collection rotation. Rotation protects future revisions after exposure of a previous derived key. Recovery-root exposure requires a new trust root, and existing public copies remain outside the owner's control.
+
+A separate protection mode for sensitive collections can require both the restored wallet and an extra passphrase. Use a salted, bounded Argon2id-based construction at collection unlock and define the unlock lifetime. The file must offer only the combined opening path. Qualify this mode independently before offering it. [Argon2id specification](https://www.rfc-editor.org/rfc/rfc9106.html)
+
 ## Data model
 
 The exact wire encoding remains to be frozen. A conforming format must nevertheless preserve these semantic layers:

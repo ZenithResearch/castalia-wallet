@@ -59,11 +59,14 @@ enum Command {
     },
     PrepareData {
         file: String,
-        password: String,
+        password: Option<String>,
         previous_contents: Option<Value>,
     },
     ExportData {
         password: String,
+        exported_at: u64,
+    },
+    ExportWalletData {
         exported_at: u64,
     },
     PrepareTrust {
@@ -903,7 +906,11 @@ impl RecoverySession {
                 let password = Zeroizing::new(password);
                 self.require_empty(expected_revision)?;
                 new_password(&password)?;
-                if portable::parse_unique(&file)?["schema"] == "castalia.castaway.v1" {
+                let recovery = portable::parse_unique(&file)?;
+                let recovery_schema = &recovery["schema"];
+                if recovery_schema == "castalia.castaway.v1"
+                    || recovery_schema == crate::web_compat::CASTAWAY_WALLET_SCHEMA
+                {
                     return Err("data_file_requires_recovery");
                 }
                 let wallet = import_wallet(file.as_bytes(), &file_password)
@@ -918,6 +925,13 @@ impl RecoverySession {
                         &Zeroizing::new(secret),
                         &self.restore_trust,
                     )?),
+                    (Some(file), None)
+                        if portable::parse_unique(&file).is_ok_and(|value| {
+                            value["schema"] == crate::web_compat::CASTAWAY_WALLET_SCHEMA
+                        }) =>
+                    {
+                        Some(portable::import(&wallet, &file, "", &self.restore_trust)?)
+                    }
                     (None, None) => None,
                     _ => return Err("data_password_required"),
                 };
@@ -1018,7 +1032,14 @@ impl RecoverySession {
                 password,
                 previous_contents,
             } => {
-                let password = Zeroizing::new(password);
+                if password.is_none()
+                    && !portable::parse_unique(&file).is_ok_and(|value| {
+                        value["schema"] == crate::web_compat::CASTAWAY_WALLET_SCHEMA
+                    })
+                {
+                    return Err("invalid_request");
+                }
+                let password = Zeroizing::new(password.unwrap_or_default());
                 let wallet = self.open_wallet()?;
                 let incoming = portable::import(wallet, &file, &password, &self.local.trust)?;
                 let old = previous_contents
@@ -1126,6 +1147,26 @@ impl RecoverySession {
                 Ok(
                     json!({"file":portable::export(wallet,&contents,&password,exported_at,&self.local.trust)?.as_str(),"extension":"castaway"}),
                 )
+            }
+            Command::ExportWalletData { exported_at } => {
+                if exported_at > MAX_SAFE {
+                    return Err("invalid_time");
+                }
+                let wallet = self.open_wallet()?;
+                let empty;
+                let contents = match &self.local.contents {
+                    Some(contents) => contents,
+                    None => {
+                        empty = portable::empty_contents(wallet, exported_at)?;
+                        &empty
+                    }
+                };
+                portable::validate(wallet, contents, &self.local.trust)?;
+                let encoded = serde_json::to_string(contents).map_err(|_| "encoding_failed")?;
+                let file = wallet
+                    .export_wallet_castaway(&encoded)
+                    .map_err(|_| "data_export_failed")?;
+                Ok(json!({"file":file.as_str(),"extension":"castaway"}))
             }
             Command::ApproveRestoreTrust { trust } => {
                 self.require_empty(0)?;

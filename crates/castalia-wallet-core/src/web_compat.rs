@@ -10,8 +10,10 @@ use aes_gcm::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ed25519_dalek::{Signer, SigningKey};
+use hkdf::Hkdf;
 use rand_core::{OsRng, RngCore};
 use serde_json::{Value, json};
+use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
@@ -23,6 +25,10 @@ const MAX_ZIP: usize = 128 * FRAME;
 const HEADER: usize = MAGIC.len() + 4 + 12 + 12 + 56;
 const LOCAL_DOMAIN: &str = "castalia/castaway-local-section/v1";
 const BACKUP_DOMAIN: &str = "castalia/files-folder-backup/wrapping/v1";
+pub(crate) const CASTAWAY_WALLET_SCHEMA: &str = "castalia.castaway-wallet.v1";
+const CASTAWAY_WALLET_SUITE: &str = "HKDF-SHA-256+A256GCM";
+const CASTAWAY_WALLET_WRAP_V1: &[u8] = b"castalia/castaway-wallet/wrapping/v1";
+const CASTAWAY_WALLET_KEY_VERSION: u64 = 1;
 
 fn invalid() -> CustodyError {
     CustodyError::InvalidWalletFile
@@ -255,6 +261,9 @@ impl OpenedWallet {
     }
     pub fn import_castaway(&self, raw: &[u8], password: &str) -> Result<Zeroizing<String>> {
         let value = object(std::str::from_utf8(raw).map_err(closed)?)?;
+        if value["schema"] == CASTAWAY_WALLET_SCHEMA {
+            return self.import_wallet_castaway(raw);
+        }
         exact(
             &value,
             &[
@@ -292,6 +301,91 @@ impl OpenedWallet {
         }
         Ok(plaintext)
     }
+    fn castaway_wrapping_key(&self, salt: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>> {
+        let seed = Zeroizing::new(self.signing_key.to_bytes());
+        let mut key = Zeroizing::new([0; 32]);
+        Hkdf::<Sha256>::new(Some(salt), seed.as_ref())
+            .expand(CASTAWAY_WALLET_WRAP_V1, key.as_mut())
+            .map_err(|_| invalid())?;
+        Ok(key)
+    }
+
+    fn validate_wallet_castaway_contents(&self, value: &Value) -> Result<()> {
+        if crate::portable::contents_version(value).map_err(closed)? > 2 {
+            return Err(invalid());
+        }
+        crate::portable::validate_descriptors(self, value).map_err(closed)
+    }
+
+    pub fn export_wallet_castaway(&self, raw: &str) -> Result<Zeroizing<String>> {
+        let contents = object(raw)?;
+        self.validate_wallet_castaway_contents(&contents)?;
+        let mut salt = [0; 32];
+        let mut wrap_nonce = [0; 12];
+        let mut data_nonce = [0; 12];
+        let mut data_key = Zeroizing::new([0; 32]);
+        OsRng.fill_bytes(&mut salt);
+        OsRng.fill_bytes(&mut wrap_nonce);
+        OsRng.fill_bytes(&mut data_nonce);
+        OsRng.fill_bytes(data_key.as_mut());
+        let mut header = json!({
+            "schema": CASTAWAY_WALLET_SCHEMA,
+            "suite": CASTAWAY_WALLET_SUITE,
+            "keyVersion": CASTAWAY_WALLET_KEY_VERSION,
+            "salt": B64.encode(salt),
+            "wrapNonce": B64.encode(wrap_nonce),
+            "aead": aead(&data_nonce),
+        });
+        let wrapped = encrypt(
+            self.castaway_wrapping_key(&salt)?.as_ref(),
+            &wrap_nonce,
+            &canonical(&header)?,
+            data_key.as_ref(),
+        )?;
+        header["wrappedKey"] = json!(B64.encode(wrapped));
+        seal(header, &contents, data_key.as_ref(), &data_nonce)
+    }
+
+    pub fn import_wallet_castaway(&self, raw: &[u8]) -> Result<Zeroizing<String>> {
+        let envelope = object(std::str::from_utf8(raw).map_err(closed)?)?;
+        exact(
+            &envelope,
+            &[
+                "schema",
+                "suite",
+                "keyVersion",
+                "salt",
+                "wrapNonce",
+                "aead",
+                "wrappedKey",
+                "ciphertext",
+            ],
+        )?;
+        if envelope["schema"] != CASTAWAY_WALLET_SCHEMA
+            || envelope["suite"] != CASTAWAY_WALLET_SUITE
+            || envelope["keyVersion"] != CASTAWAY_WALLET_KEY_VERSION
+        {
+            return Err(invalid());
+        }
+        let salt = decode_exact::<32>(envelope["salt"].as_str().ok_or_else(invalid)?)?;
+        let wrap_nonce = decode_exact::<12>(envelope["wrapNonce"].as_str().ok_or_else(invalid)?)?;
+        let wrapped = decode_exact::<48>(envelope["wrappedKey"].as_str().ok_or_else(invalid)?)?;
+        nonce(&envelope["aead"])?;
+        let mut wrap_header = envelope.clone();
+        let fields = wrap_header.as_object_mut().ok_or_else(invalid)?;
+        fields.remove("wrappedKey");
+        fields.remove("ciphertext");
+        let data_key = decrypt(
+            self.castaway_wrapping_key(&salt)?.as_ref(),
+            &wrap_nonce,
+            &canonical(&wrap_header)?,
+            &wrapped,
+        )?;
+        let plaintext = open(envelope, &data_key)?;
+        self.validate_wallet_castaway_contents(&object(&plaintext)?)?;
+        Ok(plaintext)
+    }
+
     pub fn validate_castaway_descriptors(&self, raw: &str) -> Result<String> {
         let value = object(raw)?;
         crate::portable::validate_descriptors(self, &value).map_err(closed)?;
@@ -533,6 +627,20 @@ impl WebWalletCustody {
             .map(|v| v.to_string())
             .map_err(js_closed)
     }
+    #[wasm_bindgen(js_name=exportWalletCastaway)]
+    pub fn export_wallet_data(&self, value: &str) -> core::result::Result<String, JsValue> {
+        self.wallet()?
+            .export_wallet_castaway(value)
+            .map(|v| v.to_string())
+            .map_err(js_closed)
+    }
+    #[wasm_bindgen(js_name=importWalletCastaway)]
+    pub fn import_wallet_data(&self, value: &[u8]) -> core::result::Result<String, JsValue> {
+        self.wallet()?
+            .import_wallet_castaway(value)
+            .map(|v| v.to_string())
+            .map_err(js_closed)
+    }
     #[wasm_bindgen(js_name=preflightCastawayDescriptors)]
     pub fn preflight_castaway_descriptors(
         &self,
@@ -568,5 +676,94 @@ impl WebWalletCustody {
     }
     pub fn lock(&mut self) {
         self.inner = None;
+    }
+}
+
+#[cfg(test)]
+mod wallet_castaway_tests {
+    use super::*;
+
+    #[test]
+    fn wallet_castaway_restores_without_export_password_and_preserves_identity() {
+        let (wallet, recovery) = create_wallet("test wallet recovery password", 1).unwrap();
+        let contents = crate::portable::empty_contents(&wallet, 1).unwrap();
+        let first = wallet
+            .export_wallet_castaway(&contents.to_string())
+            .unwrap();
+        let second = wallet
+            .export_wallet_castaway(&contents.to_string())
+            .unwrap();
+        let first_envelope = object(&first).unwrap();
+        let second_envelope = object(&second).unwrap();
+        for field in ["salt", "wrapNonce", "wrappedKey", "aead", "ciphertext"] {
+            assert_ne!(first_envelope[field], second_envelope[field]);
+        }
+        assert!(!first.contains(&wallet.public_key_hex()));
+        let restored = import_wallet(recovery.as_bytes(), "test wallet recovery password").unwrap();
+        assert_eq!(wallet.public_key_hex(), restored.public_key_hex());
+        assert_eq!(
+            wallet.ml_dsa_public_key_base64url(),
+            restored.ml_dsa_public_key_base64url()
+        );
+        assert_eq!(
+            wallet.ml_dsa_public_key_commitment_hex(),
+            restored.ml_dsa_public_key_commitment_hex()
+        );
+        assert_eq!(
+            crate::portable::import(&restored, &first, "", &Default::default()).unwrap(),
+            contents
+        );
+        assert_eq!(
+            object(&restored.import_wallet_castaway(second.as_bytes()).unwrap()).unwrap(),
+            contents
+        );
+
+        let legacy = wallet
+            .export_castaway(&contents.to_string(), "disposable vault passphrase", 1)
+            .unwrap();
+        assert_eq!(
+            object(
+                &restored
+                    .import_castaway(legacy.as_bytes(), "disposable vault passphrase")
+                    .unwrap()
+            )
+            .unwrap(),
+            contents
+        );
+        assert!(restored.import_castaway(legacy.as_bytes(), "").is_err());
+        let (other, _) = create_wallet("different test wallet password", 1).unwrap();
+        assert!(other.import_wallet_castaway(first.as_bytes()).is_err());
+        assert!(other.export_wallet_castaway(&contents.to_string()).is_err());
+        let mut invalid = contents.clone();
+        invalid["sections"]["identity"]["recoveryRoot"] = json!("disallowed");
+        assert!(wallet.export_wallet_castaway(&invalid.to_string()).is_err());
+
+        for field in ["salt", "wrapNonce", "wrappedKey", "ciphertext"] {
+            let mut bad = first_envelope.clone();
+            let mut value = B64.decode(bad[field].as_str().unwrap()).unwrap();
+            value[0] ^= 1;
+            bad[field] = json!(B64.encode(value));
+            assert!(
+                restored
+                    .import_wallet_castaway(bad.to_string().as_bytes())
+                    .is_err(),
+                "{field}"
+            );
+        }
+        for (field, value) in [
+            ("keyVersion", json!(2)),
+            ("schema", json!("castalia.castaway-wallet.v2")),
+            ("suite", json!("other")),
+            ("ownerPublicKey", json!(wallet.public_key_hex())),
+        ] {
+            let mut bad = first_envelope.clone();
+            bad[field] = value;
+            assert!(
+                restored
+                    .import_wallet_castaway(bad.to_string().as_bytes())
+                    .is_err(),
+                "{field}"
+            );
+        }
     }
 }

@@ -69,6 +69,10 @@ castalia-wallet/
     clean-start-inventory.md
 ```
 
+## Wallet interfaces
+
+The [Wallet V1 host interfaces](docs/wallet-interfaces-v1.md) document custody, portable Castaway encryption, application consent, and the consumer pin rollout. The storage destination belongs to the application integration.
+
 ## Safety gates
 
 - Unknown origins can detect provider availability only.
@@ -79,7 +83,7 @@ castalia-wallet/
 - Unsupported proof/private paths fail closed.
 - Member Key custody is encrypted and durable; lock/reload clears decrypted authority from service-worker memory.
 - No generated extension bundles, browser profiles, secrets, raw private keys, or real credentials belong in git.
-- No current extension build emits or consumes the future `.castaway` vault format; historical recovery files with that extension require the documented migration path.
+- Wallet hosts support bounded Castaway profiles as described in the [portable vault contract](docs/castaway-portable-vault.md). Historical recovery files with the `.castaway` extension use the documented recovery migration.
 - The extension shows descriptor-only preview addresses for Cardano, Ethereum, Robinhood Chain, and Solana. The existing `.castalia-recovery` root reproduces them; balances, deposits, and transaction signing remain disabled.
 
 ## Commands

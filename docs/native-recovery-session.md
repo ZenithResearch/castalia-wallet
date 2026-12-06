@@ -38,6 +38,8 @@ Native hosts serialize calls and use an immediate lifecycle cancellation gate. W
 
 `prepare_existing` is a **host-only** migration of an already stored encrypted Web wallet. The worker reads legacy confirmation from its own record; it is never page-controlled input. `prepare_data.previous_contents` is the worker's current decrypted/validated portable projection, used to reconcile existing sealed profile/proof sections before staging a merge. Neither command is exposed through the Wallet application provider.
 
+The candidate `export_wallet_data` operation returns a wallet-encrypted Castaway file. A trusted host can store its opaque ciphertext through any application storage integration. `prepare_data` accepts the new format without a data passphrase and uses the same preview and commit sequence. A matching wallet can also restore a wallet-encrypted `data_file` alongside its recovery file. The legacy `export_data` and passphrase reader remain available. See the [Wallet V1 host interface](wallet-interfaces-v1.md#callable-interfaces).
+
 ## Recovery and trust
 
 New passwords require 12 characters. Existing valid backup passwords remain accepted. Encrypted-file restore sets tested-backup metadata; legacy raw-key restore does not. New-wallet membership/read-approval signing is denied until verification. Existing confirmed Web wallets remain eligible but untested. A file cannot replace an installed identity, install issuer trust, activate a proof, or reinstate Work access.
