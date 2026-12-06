@@ -27,7 +27,7 @@ PRIVATE_FILES_SHA256 = {
 # all registry versions and immutable standalone holder exports remain pinned.
 # The generic workspace uses patched URL and Curve25519 releases;
 # the independent, immutable standalone holder exports are unchanged.
-GENERIC_LOCK_SHA256 = '0953579e700891d53df25f274f9c884bb35e9f8e0f90a82cf2ea660a9518c115'
+GENERIC_LOCK_SHA256 = '094fa1fd4a21aff5c041a182762d0609452c83959867f37ab5861958dfe7d06f'
 GENERIC_GUARD_SHA256 = '1bbbb3fad42cf2b8e5bc237ca2a4b02131208cccfa17e81cd34645ff28abbc4b'
 PACKAGE = 'crates/castalia-wallet-service-holder'
 VENDOR = 'vendor/secS-magik-7e32f13'
