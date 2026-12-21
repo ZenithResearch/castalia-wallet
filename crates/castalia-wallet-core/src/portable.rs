@@ -365,7 +365,17 @@ pub fn verify_proof(proof: &Value, owner: &str, trust: &Trust, scoped: bool) -> 
         .verify_strict(&transcript, &Signature::from_bytes(&signature))
         .map_err(|_| "invalid_signature")
 }
-fn identity(v: &Value, owner: &str) -> Result<()> {
+pub(crate) const IDENTITY_FIELDS: [&str; 7] = [
+    "displayName",
+    "givenName",
+    "familyName",
+    "headline",
+    "biography",
+    "website",
+    "orcid",
+];
+
+pub(crate) fn identity(v: &Value, owner: &str) -> Result<()> {
     exact(v, &["schema", "version", "subject", "updatedAt"])?;
     eq(&v["schema"], "zenith.identity-section.v1")?;
     version(&v["version"], 1)?;
@@ -385,17 +395,8 @@ fn identity(v: &Value, owner: &str) -> Result<()> {
     eq(&s["type"], "Person")?;
     eq(&s["memberKey"], owner)?;
     let fields = &s["fields"];
-    let names = [
-        "displayName",
-        "givenName",
-        "familyName",
-        "headline",
-        "biography",
-        "website",
-        "orcid",
-    ];
-    exact(fields, &names)?;
-    for name in names {
+    exact(fields, &IDENTITY_FIELDS)?;
+    for name in IDENTITY_FIELDS {
         let claim = &fields[name];
         exact(claim, &["value", "disclosure"])?;
         text(

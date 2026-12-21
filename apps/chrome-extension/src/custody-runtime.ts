@@ -1,3 +1,5 @@
+import { installHalifax } from './halifax-runtime.js'
+import type { Signer } from './halifax.js'
 import { createHolderGrantsStore } from "./holder-grants-store.js"
 import { createHolderSessionExchange } from './holder-session-exchange.js'
 import { createWalletIdentitiesStore } from './wallet-identities-store.js'
@@ -168,6 +170,15 @@ export const walletIdentities = createWalletIdentitiesStore({
   importFile:(raw,password)=>core.importCastaway(encoder.encode(raw),password),
   exportFile:(raw,password,now)=>core.exportCastaway(raw,password,BigInt(now)),
 })
+export function installMembership(serial:<T>(operation:()=>Promise<T>)=>Promise<T>){
+  installHalifax(chrome,core as unknown as Signer,{
+    guard:async()=>{
+      const saved=await walletIdentities.directoryProfile()
+      if(saved.owner!==core.publicKey())throw Error('wallet_changed_or_locked')
+      return saved
+    },serial,epoch:custodyEpoch,onChange:subscribeCustodyChanges,
+  })
+}
 subscribeCustodyChanges(()=>{walletIdentities.cancel();void chrome.runtime.sendMessage({type:'WALLET_IDENTITIES_INVALIDATED'}).catch(()=>{})})
 
 export function holderGrantStore(pins:()=>Promise<unknown>) {

@@ -104,6 +104,33 @@ pub unsafe extern "C" fn castalia_holder_session_invoke(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn castalia_session_new() -> u64 {
+    register_session(RecoverySession::new())
+}
+
+/// # Safety
+/// `bytes` must point to `length` readable bytes containing the trusted host's
+/// JSON array of allowed contexts. No pointer is retained.
+#[cfg(all(feature = "native-hybrid-signing-draft", not(target_arch = "wasm32")))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn castalia_hybrid_signing_draft_session_new(
+    bytes: *const u8,
+    length: usize,
+) -> u64 {
+    if bytes.is_null() || length == 0 || length > 8192 {
+        return 0;
+    }
+    let input = unsafe { std::slice::from_raw_parts(bytes, length) };
+    let session = catch_unwind(|| {
+        let contexts = serde_json::from_slice(input).ok()?;
+        RecoverySession::new_with_hybrid_signing_draft(contexts).ok()
+    });
+    match session {
+        Ok(Some(session)) => register_session(session),
+        _ => 0,
+    }
+}
+
+fn register_session(session: RecoverySession) -> u64 {
     let Ok(mut h) = handles().lock() else {
         return 0;
     };
@@ -111,7 +138,7 @@ pub extern "C" fn castalia_session_new() -> u64 {
         return 0;
     }
     let Some(id) = allocate(&mut h) else { return 0 };
-    h.sessions.insert(id, RecoverySession::new());
+    h.sessions.insert(id, session);
     id
 }
 #[unsafe(no_mangle)]
@@ -128,20 +155,22 @@ pub unsafe extern "C" fn castalia_session_invoke(
     bytes: *const u8,
     length: usize,
 ) -> u64 {
-    if bytes.is_null() || length == 0 || length > 3 * 1_048_576 {
+    let Ok(mut h) = handles().lock() else {
+        return 0;
+    };
+    let full = h.results.len() >= 32;
+    let Some(core) = h.sessions.get_mut(&session) else {
+        return 0;
+    };
+    if full || bytes.is_null() || length == 0 || length > 3 * 1_048_576 {
+        #[cfg(all(feature = "native-hybrid-signing-draft", not(target_arch = "wasm32")))]
+        core.clear_hybrid_signing();
         return 0;
     }
     let input = Zeroizing::new(unsafe { std::slice::from_raw_parts(bytes, length) }.to_vec());
     let Ok(raw) = std::str::from_utf8(&input) else {
-        return 0;
-    };
-    let Ok(mut h) = handles().lock() else {
-        return 0;
-    };
-    if h.results.len() >= 32 {
-        return 0;
-    }
-    let Some(core) = h.sessions.get_mut(&session) else {
+        #[cfg(all(feature = "native-hybrid-signing-draft", not(target_arch = "wasm32")))]
+        core.clear_hybrid_signing();
         return 0;
     };
     let response = match catch_unwind(AssertUnwindSafe(|| core.invoke(raw))) {

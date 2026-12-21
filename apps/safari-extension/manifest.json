@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Castalia Wallet \u00b7 Membership",
+  "version": "0.1.0",
+  "description": "Open Castalia's existing membership and Directory workflows in Safari. No local custody or membership verification.",
+  "permissions": [],
+  "host_permissions": [],
+  "action": {
+    "default_title": "Castalia membership",
+    "default_popup": "WebAssets/popup.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "browser_specific_settings": {
+    "safari": {
+      "strict_min_version": "17.0"
+    }
+  }
+}

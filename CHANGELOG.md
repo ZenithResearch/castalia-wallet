@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Make the standalone Safari extension plist explicit and complete — separates host-only launch metadata and records normal ad-hoc signing/destination qualification failures without bypassing Apple checks.
+
+- Add a no-authority Safari membership handoff and standalone Apple host to the production Castalia Directory and My Castalia pages — keeps viewer access separate from admission and publication without creating another custody or enrollment path.
+
 - Update Ed25519 to use the patched Curve25519 release while retaining the existing signature, key export and encrypted Wallet encodings.
 
 - Let the pinned local session helper report the immutable key, installation and deadline of a live temporary custody session before task admission.

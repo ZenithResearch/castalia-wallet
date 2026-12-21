@@ -507,9 +507,30 @@ impl OpenedWallet {
     }
 }
 
+#[cfg(all(feature = "web-direct-join-draft", any(target_arch = "wasm32", test)))]
+pub(crate) mod direct_join;
+
+#[cfg(all(
+    any(feature = "g3-web", feature = "g3-chrome"),
+    any(target_arch = "wasm32", test)
+))]
+pub(crate) mod g3;
+
+#[cfg(all(feature = "web-directory-durable", feature = "web-directory-trial"))]
+compile_error!("web-directory-durable and web-directory-trial are mutually exclusive");
+
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct WebWalletCustody {
+    #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
+    g3: g3::Session,
+    #[cfg(all(feature = "web-direct-join-draft", target_arch = "wasm32"))]
+    join: Option<direct_join::Pending>,
+    #[cfg(all(
+        any(feature = "web-directory-trial", feature = "web-directory-durable"),
+        target_arch = "wasm32"
+    ))]
+    disclosure: Option<direct_join::Disclosure>,
     inner: Option<OpenedWallet>,
 }
 fn js_closed(error: CustodyError) -> JsValue {
@@ -527,6 +548,10 @@ impl WebWalletCustody {
         Self::default()
     }
     pub fn create(&mut self, password: &str, time: u64) -> core::result::Result<String, JsValue> {
+        #[cfg(all(feature = "web-direct-join-draft", target_arch = "wasm32"))]
+        self.cancel_direct_join();
+        #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
+        self.cancel_g3();
         let (w, file) = create_wallet(password, time).map_err(js_closed)?;
         self.inner = Some(w);
         Ok(file.to_string())
@@ -538,11 +563,19 @@ impl WebWalletCustody {
         password: &str,
         time: u64,
     ) -> core::result::Result<String, JsValue> {
+        #[cfg(all(feature = "web-direct-join-draft", target_arch = "wasm32"))]
+        self.cancel_direct_join();
+        #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
+        self.cancel_g3();
         let (w, file) = restore_wallet_from_recovery_key(key, password, time).map_err(js_closed)?;
         self.inner = Some(w);
         Ok(file.to_string())
     }
     pub fn unlock(&mut self, file: &[u8], password: &str) -> core::result::Result<String, JsValue> {
+        #[cfg(all(feature = "web-direct-join-draft", target_arch = "wasm32"))]
+        self.cancel_direct_join();
+        #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
+        self.cancel_g3();
         let w = import_wallet(file, password).map_err(js_closed)?;
         let public = w.public_key_hex();
         self.inner = Some(w);
@@ -579,6 +612,17 @@ impl WebWalletCustody {
     pub fn join(&self) -> core::result::Result<Vec<u8>, JsValue> {
         Ok(self.wallet()?.sign_zenith_membership_join().to_vec())
     }
+    #[wasm_bindgen(js_name=signSelectedClaims)]
+    pub fn sign_selected_claims(
+        &self,
+        encrypted_profile: &str,
+        approved_claims: &str,
+        created_at: u64,
+    ) -> core::result::Result<String, JsValue> {
+        self.wallet()?
+            .sign_selected_claims(encrypted_profile.as_bytes(), approved_claims, created_at)
+            .map_err(js_closed)
+    }
     #[wasm_bindgen(js_name=signScopedMembershipJoin)]
     pub fn scoped_join(&self, scope: &str) -> core::result::Result<Vec<u8>, JsValue> {
         self.wallet()?
@@ -586,6 +630,7 @@ impl WebWalletCustody {
             .map(|v| v.to_vec())
             .map_err(js_closed)
     }
+    #[cfg(not(any(feature = "g3-web", feature = "g3-chrome")))]
     #[wasm_bindgen(js_name=signDreggPq)]
     pub fn sign_dregg_pq(&self, bytes: &[u8]) -> core::result::Result<Vec<u8>, JsValue> {
         self.wallet()?.sign_dregg_pq(bytes).map_err(js_closed)
@@ -675,6 +720,10 @@ impl WebWalletCustody {
         self.wallet()?.open_files_backup(value).map_err(js_closed)
     }
     pub fn lock(&mut self) {
+        #[cfg(all(feature = "web-direct-join-draft", target_arch = "wasm32"))]
+        self.cancel_direct_join();
+        #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
+        self.cancel_g3();
         self.inner = None;
     }
 }
@@ -767,3 +816,9 @@ mod wallet_castaway_tests {
         }
     }
 }
+
+#[cfg(all(
+    any(feature = "web-directory-trial", feature = "web-directory-durable"),
+    any(target_arch = "wasm32", test)
+))]
+mod publication;

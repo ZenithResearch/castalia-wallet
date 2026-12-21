@@ -8,6 +8,13 @@ publish = false
 [lib]
 crate-type = ["staticlib", "rlib"]
 
+[features]
+native-hybrid-signing-draft = ["castalia-wallet-core/native-hybrid-signing"]
+
+[[test]]
+name = "native_hybrid_signing"
+required-features = ["native-hybrid-signing-draft"]
+
 [dependencies]
 castalia-wallet-core = { path = "../castalia-wallet-core" }
 serde_json = "1"

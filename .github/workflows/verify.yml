@@ -97,6 +97,30 @@ jobs:
         if: steps.surfaces.outputs.rust == 'true'
         run: cargo test --locked --workspace --all-targets
 
+      - name: Verify default native archive excludes draft signing
+        if: steps.surfaces.outputs.rust == 'true'
+        shell: bash
+        run: |
+          cargo build --locked -p castalia-wallet-native
+          nm -g "${CARGO_TARGET_DIR:-target}/debug/libcastalia_wallet_native.a" > "$RUNNER_TEMP/native.symbols"
+          grep -Eq ' T _?castalia_session_new$' "$RUNNER_TEMP/native.symbols"
+          if grep -Eq ' T _?castalia_hybrid_signing_draft_session_new$' "$RUNNER_TEMP/native.symbols"; then
+            echo "Default archive exported the draft signing constructor" >&2
+            exit 1
+          fi
+
+      - name: Test opt-in hybrid signing in Core
+        if: steps.surfaces.outputs.rust == 'true'
+        run: cargo test --locked -p castalia-wallet-core --features native-hybrid-signing --test native_hybrid_signing
+
+      - name: Test native approval and WASM compatibility
+        if: steps.surfaces.outputs.rust == 'true'
+        run: cargo test --locked -p castalia-wallet-native --features native-hybrid-signing-draft --test native_hybrid_signing -- --include-ignored --test-threads=1
+
+      - name: Lint opt-in native signing
+        if: steps.surfaces.outputs.rust == 'true'
+        run: cargo clippy --locked --workspace --all-targets --features native-hybrid-signing-draft -- -D warnings
+
       - name: Run strict Rust Clippy
         if: steps.surfaces.outputs.rust == 'true'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings

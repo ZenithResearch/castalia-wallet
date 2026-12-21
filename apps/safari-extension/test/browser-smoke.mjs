@@ -1,0 +1,61 @@
+// Isolated Chromium extension QA. All HTTPS destinations are fulfilled locally.
+import {createRequire} from 'node:module';
+import {mkdtemp,cp,readFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.SAFARI_PLAYWRIGHT_MODULE || 'playwright-core');
+const scratch=await mkdtemp(join(tmpdir(),'castalia-handoff-browser-'));
+const extension=join(scratch,'extension');
+await cp(new URL('../',import.meta.url),extension,{recursive:true,filter:(src)=>!src.includes('/apple/')});
+const manifest=JSON.parse(await readFile(join(extension,'manifest.json'),'utf8'));
+delete manifest.browser_specific_settings;
+await writeFile(join(extension,'manifest.json'),JSON.stringify(manifest));
+let context;
+try {
+ context=await chromium.launchPersistentContext(join(scratch,'profile'),{headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE,ignoreDefaultArgs:['--disable-extensions'],args:['--enable-unsafe-extension-debugging'],viewport:{width:390,height:844}});
+ const cdp=await context.browser().newBrowserCDPSession();
+ const {id}=await cdp.send('Extensions.loadUnpacked',{path:extension});
+ const requests=[];
+ await context.route('https://**/*',async route=>{requests.push({url:route.request().url(),headers:await route.request().allHeaders()});await route.fulfill({contentType:'text/html',body:'<!doctype html><title>Isolated destination</title><p>Local intercepted fixture only.</p>'});});
+ const page=await context.newPage();
+ const url=`chrome-extension://${id}/WebAssets/popup.html`;
+ await page.goto(url);
+ await page.locator('[data-handoff="my-castalia"]').waitFor();
+ assert.equal(await page.locator('[data-handoff="my-castalia"]').isEnabled(),true);
+ const initial=context.pages().length;
+ await page.locator('[data-handoff="my-castalia"]').click();
+ assert.equal(await page.locator('#destination').textContent(),'https://castalia.zenith-research.ca/my-castalia');
+ await page.locator('#cancel').click();
+ assert.equal(context.pages().length,initial);assert.equal(requests.length,0);
+ await page.locator('[data-handoff="directory"]').click();await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#proceed').isEnabled(),false);
+ await page.locator('[data-handoff="my-castalia"]').evaluate(el=>el.click());
+ assert.equal(await page.locator('#proceed').isEnabled(),false);
+ await page.locator('[data-handoff="my-castalia"]').click();
+ const spawned=context.waitForEvent('page');await page.locator('#proceed').click();const destination=await spawned;
+ await destination.waitForLoadState();
+ assert.equal(destination.url(),'https://castalia.zenith-research.ca/my-castalia');
+ assert.equal(await destination.evaluate(()=>window.opener),null);
+ assert.equal(await destination.evaluate(()=>document.referrer),'');
+ assert.equal(requests.length,1);assert.equal(requests[0].headers.referer,undefined);
+ await destination.close();
+ await page.reload();await page.locator('[data-handoff="directory"]').click();await page.close();assert.equal(requests.length,1);
+ const foreign=await context.newPage();await foreign.goto('https://isolated.example/WebAssets/popup.html');
+ // The real popup at an altered extension URL must fail its own context check.
+ const invalid=await context.newPage();await invalid.goto(url+'?destination=https://evil.example');
+ assert.equal(await invalid.locator('[data-handoff="my-castalia"]').isDisabled(),true);
+ await invalid.close();await foreign.close();
+ // Disabled build fixture keeps the real HTML and scripts, changing only its build flag.
+ await context.close();context=undefined;
+ const htmlPath=join(extension,'WebAssets/popup.html');await writeFile(htmlPath,(await readFile(htmlPath,'utf8')).replace('name="castalia-handoff" content="enabled"','name="castalia-handoff" content="disabled"'));
+ context=await chromium.launchPersistentContext(join(scratch,'disabled-profile'),{headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE,ignoreDefaultArgs:['--disable-extensions'],args:['--enable-unsafe-extension-debugging']});
+ const disabledCDP=await context.browser().newBrowserCDPSession();
+ const disabledInfo=await disabledCDP.send('Extensions.loadUnpacked',{path:extension});
+ assert.equal(disabledInfo.id,id);
+ await context.route('https://**/*',route=>route.fulfill({contentType:'text/html',body:'Local disabled fixture'}));
+ const disabled=await context.newPage();await disabled.goto(url);
+ assert.equal(await disabled.locator('[data-handoff="my-castalia"]').isDisabled(),true);
+ console.log(JSON.stringify({result:'PASS',engine:'isolated Chromium extension, not installed Safari',scratch,checks:['trusted review/continue','cancel and Escape','synthetic click rejection','no opener or referrer','close discards review','altered popup URL disabled','disabled build inert'],requests:'all HTTPS intercepted locally; no production traffic'},null,2));
+} finally {await context?.close();}

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-const EXPECTED_WORKFLOW_SHA256 = '36c397156bef41100cb3f75be43c02eb0a217de9bf666e16c943a8183c329f00'
+const EXPECTED_WORKFLOW_SHA256 = '8116c8e6104865c0acb88edd55a2e7b9e939dcfb2ce521df0043a80281d9cbb3'
 
 function requireMatch(source, pattern, message) {
   const match = source.match(pattern)

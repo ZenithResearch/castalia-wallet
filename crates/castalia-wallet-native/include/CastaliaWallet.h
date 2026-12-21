@@ -28,6 +28,11 @@ uint64_t castalia_holder_session_new(const uint8_t *profile, size_t length);
 uint64_t castalia_holder_session_invoke(uint64_t custody, const uint8_t *bytes, size_t length);
 void castalia_holder_session_free(uint64_t custody);
 uint64_t castalia_session_new(void);
+#ifdef CASTALIA_NATIVE_HYBRID_SIGNING_DRAFT
+// Draft ABI symbol in opt-in native-hybrid-signing-draft archives. Pass the
+// trusted host's UTF-8 JSON array of approved contexts. No guest configuration.
+uint64_t castalia_hybrid_signing_draft_session_new(const uint8_t *policy, size_t length);
+#endif
 void castalia_session_free(uint64_t session);
 uint64_t castalia_session_invoke(uint64_t session, const uint8_t *bytes, size_t length);
 size_t castalia_result_length(uint64_t result);

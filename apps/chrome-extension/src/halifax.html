@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Castalia · Membership</title>
+    <style>
+      body {
+        margin: 0 auto;
+        padding: 3rem 1rem;
+        max-width: 44rem;
+        background: #f6f5ef;
+        color: #153b35;
+        font: 16px/1.5 system-ui;
+        overflow-wrap: anywhere;
+      }
+      h1,
+      h2 {
+        font:
+          normal 2rem Georgia,
+          serif;
+      }
+      h2 {
+        font-size: 1.6rem;
+        margin-bottom: 0.6em;
+      }
+      nav {
+        display: flex;
+        gap: 1em;
+      }
+      a {
+        color: #135851;
+      }
+      label,
+      article,
+      pre {
+        display: block;
+        margin: 0.8em 0;
+      }
+      input,
+      select,
+      button,
+      article,
+      pre {
+        box-sizing: border-box;
+        padding: 0.7em;
+        border-radius: 7px;
+        border: 1px solid #79958d;
+        color: inherit;
+        background: white;
+        font: inherit;
+      }
+      input:not([type='checkbox']),
+      select {
+        width: 100%;
+        display: block;
+        margin-top: 0.3em;
+      }
+      pre {
+        white-space: pre-wrap;
+        font: 14px/1.55 monospace;
+        unicode-bidi: plaintext;
+      }
+      button {
+        cursor: pointer;
+        background: #155851;
+        color: white;
+        margin: 0 0.6em 0.6em 0;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      button.secondary {
+        background: white;
+        color: #155851;
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <a href="https://castalia.zenith-research.ca/directory" rel="noreferrer" target="_blank"
+        >Web Directory ↗</a
+      >
+      <a href="https://castalia.zenith-research.ca/my-castalia" rel="noreferrer" target="_blank"
+        >My Castalia ↗</a
+      >
+    </nav>
+    <h1>Castalia membership</h1>
+    <main aria-live="polite"></main>
+    <script src="../dist/halifax-page.js"></script>
+  </body>
+</html>

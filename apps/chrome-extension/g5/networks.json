@@ -1,0 +1,59 @@
+{
+  "mixed": {
+    "folder": "G3-mixed-service",
+    "trusted": [
+      "inputs/trusted.json",
+      "e9769c4970fdca299cb66598fb276baad03106f7ce1bb1fb60a30c964b7695ec"
+    ],
+    "policy": [
+      "inputs/policy.json",
+      "f2767f5e778ce9ec16c20ada7bfd865282fa5d132f12187d8c259a92105c1b5f"
+    ],
+    "checkpoint": [
+      "evidence/checkpoint-6.json",
+      "ebfef093bb9c3f108e221d40461b684a0e60fd6be3a9b0bb8239c53ef58010dc"
+    ],
+    "descriptor": [
+      "inputs/descriptor.json",
+      "0cddc466d2402679fcb6601b83f283920bfa2a20b2408dc1f7ef25b441fc7f7f"
+    ]
+  },
+  "witness": {
+    "folder": "G4-witness-rollback/recheck",
+    "trusted": [
+      "inputs/trusted.json",
+      "533a2513b8269d5a81f493cc6b969bb15a20cce71ee381b49bab25d06bf80223"
+    ],
+    "policy": [
+      "inputs/policy.json",
+      "efb9f89bb817e7b99a86753b1367c9306c7723d34f0ca7d257516ae93d7865a2"
+    ],
+    "checkpoint": [
+      "evidence/checkpoint-7.json",
+      "bcd33d8fc22bd915c22fed064f9d08f94f951170998d140480408e0543711295"
+    ],
+    "descriptor": [
+      "inputs/descriptor.json",
+      "1bcec320c7cd59ef4d3de8fcdb068f9a423e7f6d356d3cafa9de3a1c17f1c8fb"
+    ]
+  },
+  "paged": {
+    "folder": "G3-paged-proofs",
+    "trusted": [
+      "run/evidence/trusted.json",
+      "22d811b3778f143b6eba1dd29b2c780e0e7b99d6243faa95f60fa408bd8c73df"
+    ],
+    "policy": [
+      "run/policy.json",
+      "f8d4055cfeeaa00c7cc1682c2ef2df828c43e723c22b0e378d37bc38e91cae6f"
+    ],
+    "checkpoint": [
+      "run/checkpoint.json",
+      "90b98d8d70917910ee1190fb4d29d1f0eb123737a575eb12a923b4b02fac9f61"
+    ],
+    "descriptor": [
+      "run/evidence/descriptor.json",
+      "f537b6ad203e6caa3e81eef2fd54ded1d24a78cef74ca647cc994e59f4e0ec7d"
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+// Node-only acceptance: no browser, profile, device, network or signing tool.
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+const source=new URL('../',import.meta.url);
+const root=new URL('../../',source);
+const output=new URL('build/safari-g5-offline/',root);
+await mkdir(output,{recursive:true});
+const tests=['test/controller.test.mjs','test/handoff.test.mjs','test/offline-popup.test.mjs'];
+const run=spawnSync(process.execPath,['--test','--test-reporter=tap',...tests.map(p=>fileURLToPath(new URL(p,source)))],{cwd:fileURLToPath(root),encoding:'utf8',timeout:60000,maxBuffer:1024*1024});
+const transcript=(run.stdout??'')+(run.stderr??'');
+await writeFile(new URL('tests.log',output),transcript);
+const files=['manifest.json','WebAssets/handoff.mjs','WebAssets/popup.mjs','WebAssets/popup.html','WebAssets/popup.css','apple/App/MembershipApp.swift','test/offline-popup.test.mjs','test/support/offline-dom.mjs','tools/g5-offline.mjs'];
+const hashes={};
+for(const path of files)hashes[path]=createHash('sha256').update(await readFile(new URL(path,source))).digest('hex');
+const revision=execFileSync('git',['rev-parse','HEAD'],{cwd:fileURLToPath(root),encoding:'utf8'}).trim();
+const report={schema:'castalia.safari-g5-offline.v1',sourceBaseRevision:revision,sourceHashes:hashes,environment:{node:process.version,platform:process.platform,architecture:process.arch},result:run.status===0?'passed':'failed',exitCode:run.status,error:run.error?.message??null,tests:Number(/^# tests (\d+)$/m.exec(transcript)?.[1]??0),mode:'Node-only controlled DOM adapter; real popup module and controller; not WebKit or browser-generated trusted events',checks:['exact fixed HTTPS My Castalia and Directory URLs','no implicit navigation or enrollment','separate selection and Continue','Cancel, Escape, visibility change, pagehide and fresh popup','synthetic and modified activations rejected','foreign/frame/query/fragment/port contexts rejected','disabled/missing flag and no-script inert','arbitrary DOM target rejected','opener/referrer isolation flags emitted','payload getters untouched; no state/profile/network/permission API access','one attempt per review even on blocked open','same-Wallet mismatch stop guidance','null handle does not imply navigation, same identity or membership'],notExercised:['actual browser request headers','actual window.opener/document.referrer','installed Safari enablement/popup','device/physical installation','Web identity/settlement/Wallet cancellation','proof parsing, authenticated pins or historical export limits'],deviceOrProfileAccess:false,liveNetwork:false,installedChanges:false,signing:false};
+await writeFile(new URL('results.json',output),JSON.stringify(report,null,2)+'\n');
+process.stdout.write(JSON.stringify({result:report.result,tests:report.tests,output:fileURLToPath(output),sourceBaseRevision:revision})+'\n');
+process.exitCode=run.status===0?0:1;

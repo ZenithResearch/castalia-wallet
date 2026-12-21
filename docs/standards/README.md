@@ -2,6 +2,20 @@
 
 The Castalia Wallet Standard (CWS) defines the envelopes, payload sections, storage classes and schema-publication format for person-controlled wallet files across native and Web implementations. It is provider-neutral: Castalia membership, an infrastructure provider, a connected account and an application's authorization are separate concepts.
 
+## Member-controlled storage guidance
+
+These suggestions govern presentation and recovery checks. They do not change file formats, signing rules or membership. Desktop paths are examples below the member’s home folder. On mobile use the native document picker. A member may select another location, including an encrypted external drive. Avoid hidden application folders, automatic cloud placement and operator credential directories.
+
+| Suggested desktop folder | Contents |
+| --- | --- |
+| `~/Castalia/Recovery/` | Encrypted `.castalia-recovery` signing authority. Keep the passphrase separately and verify an independent copy. |
+| `~/Castalia/Vaults/` | Personal `.castaway` data. A wallet-bound vault needs the original Wallet to open. |
+| `~/Castalia/Proofs/Membership/` | Membership evidence containing linkable public identifiers. |
+
+Keep distinct picker IDs where supported. Suggest the complete filename and omit incompatible extension filters. Allow cancellation without recording success. Report fallback download initiation separately from a completed native write. An acknowledgement is a member statement. A verified recovery file must reopen in isolated custody and match both active public keys without replacing the Wallet. Record only local verification metadata. Support member-managed recovery and keep raw recovery keys hidden until explicitly requested.
+
+Historical recovery files mislabeled `.castaway` retain their authority classification. Follow the [existing migration guidance](../castalia-member-key-and-membership-cell.md#persistence-and-recovery). This guidance does not assert that all installed clients implement verification.
+
 ## Proposals
 
 | ID | Title | Revision | Status |

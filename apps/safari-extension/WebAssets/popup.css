@@ -1,0 +1,22 @@
+:root { color-scheme: light; font: 15px/1.55 -apple-system, BlinkMacSystemFont, sans-serif; color: #062c72; background: #fffdf5; }
+* { box-sizing: border-box; }
+body { width: 370px; max-width: 100vw; min-width: 280px; margin: 0; padding: 24px 20px max(20px, env(safe-area-inset-bottom)); }
+header { margin-bottom: 28px; }
+.brand { display: block; color: #064dbd; font: 36px Georgia, serif; }
+.eyebrow, footer { font: 10px/1.7 ui-monospace, monospace; letter-spacing: 1px; }
+h1 { font: 34px/1.1 Georgia, serif; margin: 0 0 16px; }
+h2 { font: 24px Georgia, serif; margin: 0; }
+p { margin: 14px 0; }
+button { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 12px; color: #064dbd; border: 1px solid #064dbd; text-decoration: none; font-weight: 600; }
+button.primary { color: white; background: #064dbd; }
+button:focus-visible { outline: 3px solid #064dbd; outline-offset: 3px; }
+section { border-top: 1px solid #8095b0; padding-top: 22px; margin-top: 24px; }
+.note, .notice { font-size: 13px; }
+.notice { padding: 12px; background: #edf4ff; border-left: 3px solid #064dbd; }
+footer { border-top: 1px solid #8095b0; margin-top: 24px; padding-top: 16px; overflow-wrap: anywhere; }
+@media (min-width: 600px) { body { width: 100%; max-width: 520px; margin: auto; } }
+
+[hidden] { display: none !important; }
+button { width: 100%; font: inherit; cursor: pointer; background: #fffdf5; margin-block: 8px; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+#destination { overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
