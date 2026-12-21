@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
-import { mkdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, rm, readFile } from 'node:fs/promises';
 import { writeFilesystemNotices } from './filesystem-license-notices.mjs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -38,10 +39,29 @@ async function bundle() {
     ],
   };
 
+  const id = process.env.CASTALIA_CHROME_MEMBERSHIP_ID;
+  const pinned = async (file, digest) => {
+    const bytes = await readFile(file);
+    if (createHash('sha256').update(bytes).digest('hex') !== digest) throw Error('Membership pin mismatch');
+    return JSON.stringify(bytes.toString('base64'));
+  };
+  const define = { __HALIFAX_ID__: JSON.stringify(id ?? '') };
+  if (id !== undefined) {
+    if (!/^[a-p]{32}$/.test(id)) throw Error('Invalid Chrome membership ID');
+    await build({ ...common, format: 'iife', entryPoints: [join(extensionDir, 'src/halifax-page.ts')], outfile: join(distDir, 'halifax-page.js') });
+  }
+
   // Bundle Service Worker (ESM is fine)
   await build({
     ...common,
     format: 'esm',
+    define: {
+      ...define,
+      __HALIFAX_PINS__: id ? await pinned(process.env.CASTALIA_CHROME_PINS,
+        '907b54f87332977e923799e55440452c58a07e8317704af4637283b7b3e17fc4') : '""',
+      __HALIFAX_VERIFIER__: id ? await pinned(process.env.CASTALIA_CHROME_VERIFIER_WASM,
+        '290c22899038093eaedc7aff1445a1f226ad86653f1b0781de09963438c3d627') : '""',
+    },
     entryPoints: [join(extensionDir, 'src/service-worker.ts')],
     outfile: join(distDir, 'service-worker.js'),
   });
@@ -91,6 +111,7 @@ async function bundle() {
   await build({
     ...common,
     format: 'iife',
+    define,
     entryPoints: [join(extensionDir, 'src/popup.ts')],
     outfile: join(distDir, 'popup.js'),
   });

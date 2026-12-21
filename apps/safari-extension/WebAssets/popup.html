@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="castalia-handoff" content="enabled">
+  <meta name="referrer" content="no-referrer">
+  <title>Castalia membership</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><span class="brand">Castalia</span><span class="eyebrow">WALLET / SAFARI HANDOFF</span></header>
+  <main>
+    <h1>Your Castalia membership.</h1>
+    <p>Continue in Castalia’s Web wallet to check membership or review registration.</p>
+    <button class="primary" data-handoff="my-castalia" disabled>Review My Castalia handoff</button>
+    <p class="note">Continue with your existing Wallet in My Castalia. This handoff cannot verify that identity. If My Castalia does not recognize your intended Member ID, stop. Do not create a replacement Wallet or register again from this handoff. Membership requires explicit informed consent in My Castalia to the public, permanent linkage of your public keys, founding account and Member ID. Opening this page is not that consent. Profile publication is deferred; names and profiles remain private unless separately published under an approved policy. Any signing requires separate approval there.</p>
+    <section aria-labelledby="directory-heading">
+      <h2 id="directory-heading">Directory</h2>
+      <p>Anyone can browse, search and verify the public Directory and signed history. No login, Wallet, invitation or viewer code is required. Directory access does not grant admission or permission to publish.</p>
+      <button data-handoff="directory" disabled>Review Directory handoff</button>
+    </section>
+    <p class="notice">No membership status is checked by this extension. It opens these two Castalia pages without sending wallet data. Public browsing needs no access code or Wallet.</p>
+    <section id="review" aria-labelledby="review-title" hidden>
+      <h2 id="review-title">Open Castalia in a new tab?</h2>
+      <p id="destination"></p>
+      <p>This opens a page only. Continue with your existing Wallet. If My Castalia does not recognize your intended Member ID, stop. Do not create a replacement Wallet or register again from this handoff. Membership needs explicit informed consent in My Castalia to its public, permanent linkage. Any signing needs its own review.</p>
+      <button id="proceed" disabled>Continue to Castalia</button>
+      <button id="cancel">Cancel</button>
+    </section>
+    <p id="status" role="status" aria-live="polite">Handoff unavailable until local checks complete. No wallet data is sent.</p>
+    <noscript>Handoff is disabled because local scripting is unavailable.</noscript>
+  </main>
+  <footer>castalia.zenith-research.ca · Web handoff only</footer>
+  <script type="module" src="popup.mjs"></script>
+</body>
+</html>

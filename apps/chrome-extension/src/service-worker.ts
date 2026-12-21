@@ -9,7 +9,8 @@ import {installHolderGrantForgetRuntime} from './holder-grants-forget-runtime.js
 import { holderGrantStore,holderSessionExchange,holderSessionExchangeAvailable,HOLDER_SESSION_EXCHANGE_QUALIFIED } from "./custody-runtime.js"
 import { HOLDER_SESSION_EXCHANGE_CAPABILITY, SESSION_LOGIN_CAPABILITY } from '@castalia-wallet/provider-types'
 import { isWalletIdentityPage } from './wallet-identities-store.js'
-import { walletIdentities } from './custody-runtime.js'
+declare const __HALIFAX_ID__: string
+import { walletIdentities, installMembership } from './custody-runtime.js'
 import { installReadAccessRuntime } from './read-access-runtime.js'
 import { prepareReadAccess, prepareAccessRequest } from './custody-runtime.js'
 import { installProviderProfilesRuntime, NEUTRAL_CAPABILITIES } from './provider-profiles-runtime.js'
@@ -412,6 +413,9 @@ export function isExactMembershipFlowSender(
 if (typeof chrome !== 'undefined' && chrome?.runtime?.onMessage) {
   const loginCritical=installSessionLoginCritical(chrome,custodyOperations)
   custodyOperations.setBarrier(loginCritical.recover())
+  if (typeof __HALIFAX_ID__ !== 'undefined' && __HALIFAX_ID__ && chrome.runtime.id === __HALIFAX_ID__) {
+    installMembership(operation => custodyOperations.run(operation))
+  }
   const providerProfilesRuntime = installProviderProfilesRuntime(chrome, {
     run: operation => custodyOperations.run(operation), epoch: custodyEpoch, onChange: subscribeCustodyChanges,
     invalidate: invalidateCustodyApprovals,

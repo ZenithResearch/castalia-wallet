@@ -28,6 +28,8 @@ test('pull-request verification is fail-closed and immutable', async () => {
     'npm run package:production-extension',
     'npm run inspect:production-extension',
     'cargo fmt --all -- --check',
+    'cargo build --locked -p castalia-wallet-native',
+    'castalia_hybrid_signing_draft_session_new',
     'cargo test --locked --workspace --all-targets',
     'cargo clippy --locked --workspace --all-targets -- -D warnings',
     'scripts/verify-d0-contract.test.mjs',
@@ -201,3 +203,14 @@ async function copyWasmBuilder(fixture) {
     await cp(new URL('./' + name, import.meta.url), join(fixture, 'scripts', name))
   }
 }
+
+test('opt-in hybrid checks run after npm generates the WASM bindings', async () => {
+  const lines = (await workflow()).split('\n').map(line => line.trim())
+  const build = lines.indexOf('run: npm test')
+  assert.ok(build >= 0)
+  for (const command of [
+    'cargo test --locked -p castalia-wallet-core --features native-hybrid-signing --test native_hybrid_signing',
+    'cargo test --locked -p castalia-wallet-native --features native-hybrid-signing-draft --test native_hybrid_signing -- --include-ignored --test-threads=1',
+    'cargo clippy --locked --workspace --all-targets --features native-hybrid-signing-draft -- -D warnings',
+  ]) assert.ok(lines.indexOf('run: ' + command) > build, command)
+})

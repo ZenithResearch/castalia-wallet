@@ -26,3 +26,7 @@ profile/
 .DS_Store
 .vscode/
 .idea/
+
+# Generated standalone Safari membership host project
+apps/safari-extension/apple/*.xcodeproj/
+apps/safari-extension/apple/Extension/Info.plist

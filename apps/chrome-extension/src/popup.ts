@@ -16,6 +16,15 @@ type ChainAccount = {
 }
 
 const root = document.getElementById('app')!
+declare const __HALIFAX_ID__: string
+if (typeof __HALIFAX_ID__ !== 'undefined' && __HALIFAX_ID__ && chrome.runtime.id === __HALIFAX_ID__) {
+  const membership = document.createElement('button')
+  membership.textContent = 'Castalia membership and Directory'
+  membership.addEventListener('click', event => {
+    if (event.isTrusted) void chrome.tabs.create({ url: chrome.runtime.getURL('src/halifax.html') })
+  })
+  root.before(membership)
+}
 let state: WalletState = { setupComplete: false, unlocked: false, publicKey: null }
 let chainAccounts: ChainAccount[] = []
 let pendingImport: string | null = null

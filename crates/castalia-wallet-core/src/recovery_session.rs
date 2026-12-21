@@ -4,6 +4,8 @@
 mod feed_storage_tests;
 #[cfg(test)]
 mod holder_session_tests;
+#[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+mod hybrid_signing;
 use crate::{
     OpenedWallet, create_wallet, import_wallet,
     portable::{self, Trust},
@@ -38,6 +40,23 @@ enum Command {
         expected_revision: u64,
     },
     Identity {},
+    #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+    PrepareHybridSigningDraft {
+        context: String,
+        transcript: String,
+        owner_public_key: String,
+        owner_ml_dsa_commitment: String,
+        expires_at: u64,
+    },
+    #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+    ApproveHybridSigningDraft {
+        token: String,
+        reviewed_sha256: String,
+    },
+    #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+    CancelHybridSigningDraft {
+        token: String,
+    },
     PrepareCreate {
         password: String,
         created_at: u64,
@@ -336,6 +355,8 @@ struct SessionPresentation {
 }
 #[derive(Default)]
 pub struct RecoverySession {
+    #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+    hybrid_signing: Option<hybrid_signing::HybridSigning>,
     wallet: Option<OpenedWallet>,
     custody: Option<String>,
     revision: u64,
@@ -364,6 +385,8 @@ impl RecoverySession {
         if raw.is_empty() || raw.len() > MAX * 3 {
             self.presentation = None;
             self.holder_session = None;
+            #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+            self.clear_hybrid_signing();
             return Err("request_too_large");
         }
         // A malformed invocation cannot leave an earlier signing preview live.
@@ -375,9 +398,21 @@ impl RecoverySession {
             Err(error) => {
                 self.presentation = None;
                 self.holder_session = None;
+                #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+                self.clear_hybrid_signing();
                 return Err(error);
             }
         };
+        #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+        if !matches!(
+            &command,
+            Command::State {}
+                | Command::Identity {}
+                | Command::ApproveHybridSigningDraft { .. }
+                | Command::CancelHybridSigningDraft { .. }
+        ) {
+            self.clear_hybrid_signing();
+        }
         if matches!(&command, Command::HolderSessionCapabilities {}) {
             return Ok(
                 json!({"schema":"castalia.holder-session-capabilities.v1","protocol":"secs.holder-session.v1",
@@ -848,6 +883,27 @@ impl RecoverySession {
                 Ok(json!({"credential":access.credential,"call":call,"proof":proof}))
             }
             Command::State {} => Ok(self.state()),
+            #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+            Command::PrepareHybridSigningDraft {
+                context,
+                transcript,
+                owner_public_key,
+                owner_ml_dsa_commitment,
+                expires_at,
+            } => self.prepare_hybrid_signing(
+                context,
+                transcript,
+                owner_public_key,
+                owner_ml_dsa_commitment,
+                expires_at,
+            ),
+            #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+            Command::ApproveHybridSigningDraft {
+                token,
+                reviewed_sha256,
+            } => self.approve_hybrid_signing(&token, &reviewed_sha256),
+            #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+            Command::CancelHybridSigningDraft { token } => self.cancel_hybrid_signing(&token),
             Command::Identity {} => {
                 let wallet = self.open_wallet()?;
                 Ok(json!({"ownerPublicKey":wallet.public_key_hex(),
@@ -1743,6 +1799,8 @@ impl RecoverySession {
         Ok(g)
     }
     fn lock(&mut self) {
+        #[cfg(all(feature = "native-hybrid-signing", not(target_arch = "wasm32")))]
+        self.clear_hybrid_signing();
         self.holder_session = None;
         self.presentation = None;
         self.presentation_trust = None;

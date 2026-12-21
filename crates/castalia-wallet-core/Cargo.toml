@@ -11,7 +11,18 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
+g3-web = []
+g3-chrome = []
 funding-fixtures = []
+native-hybrid-signing = []
+web-direct-join-draft = []
+web-directory-trial = ["web-direct-join-draft"]
+web-directory-durable = ["web-direct-join-draft"]
+chrome-membership-v2 = ["web-directory-trial"]
+
+[[test]]
+name = "native_hybrid_signing"
+required-features = ["native-hybrid-signing"]
 
 [[bin]]
 name = "castalia-cardano-funding-fixture"

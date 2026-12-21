@@ -64,6 +64,17 @@ export function createWalletIdentitiesStore(d:Dependencies){
   function revisionAfter(revision:number){if(!Number.isSafeInteger(revision+1))throw Error('revision_exhausted');return revision+1}
   return {
     cancel(){cancellations++;pending=null},
+    // Internal only. The publication signer validates the selected saved value.
+    async directoryProfile(){
+      const cancellation=cancellations,owner=await guard(),epoch=d.epoch(),saved=await load(owner)
+      const identity=saved.contents.sections.identity
+      const {displayName,headline}=identity.subject.fields
+      await guard(owner,epoch)
+      await unchanged(owner,saved.snapshot)
+      finalFence(epoch,cancellation)
+      return {owner,revision:saved.revision,snapshot:saved.snapshot,profile:d.seal(JSON.stringify(identity)),
+        fields:{displayName:displayName?.value??'',headline:headline?.value??''}}
+    },
     async captureFeedProjectionSource():Promise<FeedProjectionSource>{
       const cancellation=cancellations,owner=await guard(),epoch=d.epoch(),saved=await load(owner)
       const section=feeds(saved.contents)

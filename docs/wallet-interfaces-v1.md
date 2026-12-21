@@ -33,6 +33,54 @@ The native export request for `castalia_session_invoke` is shown below.
 
 Write the returned `file` as an opaque JSON string. Later, send it as the `file` string in `prepare_data` and review the result. To restore data alongside a recovery file, supply it as `data_file` in `prepare_restore`. The Wallet backup and installation passphrases still apply to their respective files. Omit `password` for `prepare_data` or `data_password` for a wallet-encrypted `data_file`. Existing passphrase-encrypted data keeps those inputs. The native C ABI remains version 1. Pin the source revision that implements the operation.
 
+## Opt-in native application signing draft
+
+This is a trusted local host interface. Enable Core feature `native-hybrid-signing`
+or native library feature `native-hybrid-signing-draft`. Define
+`CASTALIA_NATIVE_HYBRID_SIGNING_DRAFT` when importing the opt-in C declaration.
+The default constructor, WASM and website provider have no such policy.
+No custody file, identity response or credential changes.
+
+The trusted host authenticates the caller and configures a fixed list before
+unlock via `RecoverySession::new_with_hybrid_signing_draft` or
+`castalia_hybrid_signing_draft_session_new` (UTF-8 JSON array, at most 8192
+bytes). Admit 1–16 distinct contexts, each at most 255 ASCII bytes, at least
+three nonempty slash-separated segments using lowercase letters, digits and
+hyphens, ending in `/draft-1`. This narrower draft excludes existing versioned
+Wallet approvals. Neither a page nor an incoming request can set host policy.
+
+1. Validate the application record and construct the canonical transcript
+   `context || 0x00 || body`. The body is 1–1,048,576 bytes. A 32-byte transcript
+   is reserved against confusion with outer turn hashes. Call
+   `prepare_hybrid_signing_draft` with `context`, standard Base64 `transcript`,
+   `owner_public_key`, `owner_ml_dsa_commitment` (the ML-only value) and
+   `expires_at` (Unix seconds, at most 300 seconds ahead). The session requires
+   an unlocked, backup-eligible owner and no staged storage change.
+2. Independently compute the lowercase SHA-256 hex of the exact transcript.
+   Compare it to `reviewedSha256` and check `context`, `ownerPublicKey`,
+   `ownerMlDsaCommitment` and `expiresAt`. Display the corresponding record,
+   requester, action and owner in trusted UI. Keep the session and `token`
+   private. Core cannot observe a human decision or validate app semantics.
+3. Only after explicit owner approval, call `approve_hybrid_signing_draft`
+   with the token and independently computed `reviewed_sha256`. Both keys sign
+   the staged bytes. ML-DSA-65 also uses the approved context and OS randomness.
+   Verify the standard Base64 `ed25519Signature`, `mlDsa65Signature` and
+   `mlDsa65PublicKey` against the reviewed owner and bytes before saving.
+   On refusal call `cancel_hybrid_signing_draft` with the token.
+
+A matching token is single-use even on digest mismatch or expiry. A stale
+token cannot cancel a newer review. Lock, another prepare, malformed input or
+any operation except state, identity and the two decision commands clears the
+review. Never route a [Dregg turn](dregg-hybrid-identity.md) through this API.
+
+Run the scoped tests and the explicit native/WASM file exchange from the root.
+
+```sh
+cargo test --locked -p castalia-wallet-core --features native-hybrid-signing --test native_hybrid_signing
+npm test
+cargo test --locked -p castalia-wallet-native --features native-hybrid-signing-draft --test native_hybrid_signing -- --include-ignored --test-threads=1
+```
+
 ## Consumer rollout
 
 - **Castalia Web** pins Wallet Core in its WASM crate and lockfile and verifies that revision against `WALLET-SOURCE.json`. Update those together to a reachable reviewed revision. Rebuild WASM and exercise default export, fresh-device restore, and legacy imports.

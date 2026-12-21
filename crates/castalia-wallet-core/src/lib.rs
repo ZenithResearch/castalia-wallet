@@ -32,8 +32,27 @@ pub mod read_access;
 pub mod recovery_session;
 pub mod wallet_identities;
 pub mod web_compat;
+
+#[cfg(any(
+    all(feature = "g3-web", feature = "g3-chrome"),
+    all(
+        any(feature = "g3-web", feature = "g3-chrome"),
+        any(feature = "web-direct-join-draft", feature = "native-hybrid-signing")
+    )
+))]
+compile_error!("G3 requires one isolated host without historical signing profiles");
+
 pub use web_compat::WebWalletCustody;
+
+#[wasm_bindgen(js_name = verifySignedSelectedClaims)]
+pub fn verify_signed_selected_claims_wasm(raw: &str) -> core::result::Result<String, JsValue> {
+    let payload = verify_signed_selected_claims(raw).map_err(js_closed)?;
+    serde_json::to_string(&payload).map_err(|error| js_closed(closed(error)))
+}
+
 mod resource_owner;
+mod signed_selected_claims;
+pub use signed_selected_claims::verify_signed_selected_claims;
 
 #[wasm_bindgen]
 pub fn wallet_core_version() -> String {
@@ -216,6 +235,16 @@ impl OpenedWallet {
         hasher.update(&(self.ml_dsa_public_key.len() as u32).to_le_bytes());
         hasher.update(&self.ml_dsa_public_key);
         hasher.finalize().to_hex().to_string()
+    }
+
+    /// Dregg's commitment to the current key pair (dregg-types::hybrid_id_commitment).
+    /// Separate from the ML-only cell commitment and any stable membership ID.
+    pub fn dregg_hybrid_id_commitment(&self) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new_derive_key("dregg-hybrid-id-v1");
+        hasher.update(self.signing_key.verifying_key().as_bytes());
+        hasher.update(&(self.ml_dsa_public_key.len() as u32).to_le_bytes());
+        hasher.update(&self.ml_dsa_public_key);
+        *hasher.finalize().as_bytes()
     }
 
     pub fn created_at(&self) -> u64 {
@@ -472,6 +501,12 @@ fn jcs_to_vec(value: &impl Serialize) -> Result<Vec<u8>> {
 
 #[wasm_bindgen]
 pub struct WasmWallet {
+    #[cfg(all(feature = "g3-chrome", target_arch = "wasm32"))]
+    g3: web_compat::g3::Session,
+    #[cfg(all(feature = "chrome-membership-v2", target_arch = "wasm32"))]
+    join: Option<web_compat::direct_join::Pending>,
+    #[cfg(all(feature = "chrome-membership-v2", target_arch = "wasm32"))]
+    disclosure: Option<web_compat::direct_join::Disclosure>,
     inner: Option<OpenedWallet>,
     work_epoch: std::rc::Rc<()>,
 }
@@ -481,6 +516,12 @@ impl WasmWallet {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self {
+            #[cfg(all(feature = "chrome-membership-v2", target_arch = "wasm32"))]
+            join: None,
+            #[cfg(all(feature = "chrome-membership-v2", target_arch = "wasm32"))]
+            disclosure: None,
+            #[cfg(all(feature = "g3-chrome", target_arch = "wasm32"))]
+            g3: Default::default(),
             inner: None,
             work_epoch: std::rc::Rc::new(()),
         }
@@ -492,6 +533,10 @@ impl WasmWallet {
         passphrase: &str,
         created_at: u64,
     ) -> core::result::Result<String, JsValue> {
+        #[cfg(all(feature = "chrome-membership-v2", target_arch = "wasm32"))]
+        self.cancel_direct_join();
+        #[cfg(all(feature = "g3-chrome", target_arch = "wasm32"))]
+        self.cancel_g3();
         let (wallet, encoded) = create_wallet(passphrase, created_at).map_err(js_closed)?;
         self.work_epoch = std::rc::Rc::new(());
         self.inner = Some(wallet);
@@ -504,6 +549,10 @@ impl WasmWallet {
         encoded: &[u8],
         passphrase: &str,
     ) -> core::result::Result<String, JsValue> {
+        #[cfg(all(feature = "chrome-membership-v2", target_arch = "wasm32"))]
+        self.cancel_direct_join();
+        #[cfg(all(feature = "g3-chrome", target_arch = "wasm32"))]
+        self.cancel_g3();
         let wallet = import_wallet(encoded, passphrase).map_err(js_closed)?;
         let public_key = wallet.public_key_hex();
         self.work_epoch = std::rc::Rc::new(());
@@ -706,6 +755,7 @@ impl WasmWallet {
             .map_err(js_closed)
     }
 
+    #[cfg(not(any(feature = "g3-web", feature = "g3-chrome")))]
     #[wasm_bindgen(js_name = sign)]
     pub fn sign(&self, message: &[u8]) -> core::result::Result<Vec<u8>, JsValue> {
         self.inner
@@ -716,6 +766,7 @@ impl WasmWallet {
             .map_err(js_closed)
     }
 
+    #[cfg(not(any(feature = "g3-web", feature = "g3-chrome")))]
     #[wasm_bindgen(js_name = signDreggPq)]
     pub fn sign_dregg_pq(&self, message: &[u8]) -> core::result::Result<Vec<u8>, JsValue> {
         self.inner
@@ -726,6 +777,10 @@ impl WasmWallet {
     }
 
     pub fn lock(&mut self) {
+        #[cfg(all(feature = "chrome-membership-v2", target_arch = "wasm32"))]
+        self.cancel_direct_join();
+        #[cfg(all(feature = "g3-chrome", target_arch = "wasm32"))]
+        self.cancel_g3();
         self.work_epoch = std::rc::Rc::new(());
         self.inner = None;
     }

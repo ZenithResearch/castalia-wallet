@@ -76,3 +76,30 @@ If membership itself must later be PQ-bound, introduce a new exact contract vers
 The frozen `castalia.wallet-custody.v1` container says `keySuite: "Ed25519"` because it serializes the Ed25519 PKCS#8 form. The embedded 32-byte private seed is also the complete Dregg hybrid identity root. Existing `.castalia-recovery` files therefore gain the deterministic PQ half on unlock without a migration, a second backup, or a new identity.
 
 Historical `Castaway-*.castaway` exports from the short-lived presentation-name release contain this same custody-v1 seed envelope. They are legacy recovery artifacts, not instances of the future portable vault format.
+
+## Native outer turn compatibility fixture
+
+[The Rust test](../crates/castalia-wallet-core/tests/dregg_turn.rs) uses only the
+published synthetic custody-v1 vector. It restores and reopens a native session,
+checks the unchanged three-field identity, and exercises the two existing Rust
+signing primitives. Run from the repository root with
+`cargo test --locked -p castalia-wallet-core --test dregg_turn`.
+
+The reference is [emberian/dregg at 83908efd](https://github.com/emberian/dregg/tree/83908efd5970337cf33cb9bbc33970d1c408fad0).
+For this outer `SignedTurn`, SDK `AgentCipherclerk::sign_turn` and node
+`signed_turn_validation` use the same 32 raw bytes from `Turn::hash()`.
+Use the vector's default account, nonce and fee zero, an empty call forest,
+`valid_until = Some(1800)` in blocks, all other options absent and all
+collections empty. The expected hash is
+`1ae001b17146f511069d887a18492399c2d83754a68965b7c2f054b12f2b9e67`.
+The test pins both signature results. Recheck them against
+`dregg_types::PublicKey::verify` and `dregg_turn::pq::ml_dsa_verify` on the
+raw hash. The PQ context is separate from the message. Inner actions use a
+different signing message. The empty turn has no network binding or Join intent.
+
+`OpenedWallet::dregg_hybrid_id_commitment()` returns the 32 bytes from
+`dregg_types::hybrid_id_commitment`, BLAKE3 derive-key with context
+`dregg-hybrid-id-v1` over raw Ed25519 public key, U32_LE(1952), then the
+raw ML-DSA-65 public key. It describes this pair only. The ML-only commitment,
+recovery container, native identity response and existing credentials retain
+their original meanings. There is no new turn signing command.

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Castalia Wallet · Membership</title><link rel="stylesheet" href="page.css"></head>
+<body><main>
+<header><small>CASTALIA WALLET &nbsp; / &nbsp; PRIVATE TEST</small>
+<h1>Membership</h1><p>Disposable accounts only. Use a fresh Chrome profile. This build keeps test custody separate from your other Wallets.</p></header>
+<section><h2>Check a registration offline</h2>
+<p>Historical proof shows registration at a specific height. It cannot establish current key control, personal identity or service access.</p>
+<label>Reviewed network <select id="profile"></select></label>
+<label>Registration file <input id="file" type="file" accept=".json,.ndjson"></label>
+<button id="verify">Check file</button><output id="evidence" aria-live="polite"></output></section>
+<section><h2>Directory</h2><p id="network"></p>
+<p>Permission lets this extension contact the private test gateway. Membership uses public history and never sends your Directory code.</p>
+<button id="allow">Allow test gateway</button>
+<label>Directory viewer code <input id="viewer" type="password" autocomplete="off"></label>
+<button id="read">Read Directory</button>
+<output id="directory" aria-live="polite"></output></section>
+<section><h2>My Castalia</h2>
+<p>Use your test Wallet password. A status check sends your public Wallet identity.</p>
+<p>Anyone can read the permanent signed registration without a Directory viewer code and link your Wallet public keys, founding account and Member ID. Your name and profile stay private unless you share them separately.</p>
+<label>Test Wallet password <input id="password" type="password" autocomplete="off"></label>
+<button id="unlock">Unlock</button> <button id="create" class="light">Create test Wallet</button>
+<details><summary>Restore into an empty test profile</summary>
+<label>Encrypted test Wallet <input id="restoreFile" type="file" accept=".json"></label>
+<button id="restore" class="light">Restore with the password above</button></details>
+<div id="owner" hidden>
+<p id="identity"></p><button id="status">Check registration or pending receipt</button>
+<p>Save the encrypted test Wallet locally. Keep the same password to restore it.</p>
+<button id="save" class="light">Save encrypted test backup</button>
+<label><input type="checkbox" disabled id="backup"> I understand this disposable Wallet is isolated. I have saved my test backup.</label>
+<label><input type="checkbox" id="recovery"> Use these same keys for recovery. No replacement authority.</label>
+<button id="prepare">Review registration</button></div>
+<output id="result" aria-live="polite"></output>
+<div id="review" hidden></div>
+<button id="cancel" class="light">Cancel and lock</button>
+<p id="notice" role="status"></p></section>
+</main><script type="module" src="page.mjs"></script></body></html>
