@@ -4,6 +4,15 @@ import { channel, createSession, nodeRequest, validSender } from '../src/halifax
 import { installHalifaxPorts } from '../src/halifax-runtime.js'
 import { createCustodyStateManager } from '../src/state/custody-state.js'
 
+// Node 20 supports Promise construction but lacks Promise.withResolvers.
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  const promise = new Promise<T>((complete) => {
+    resolve = complete
+  })
+  return { promise, resolve }
+}
+
 const id = 'ab'.repeat(32),
   receipt = 'da'.repeat(32),
   key = 'dc'.repeat(32)
@@ -443,7 +452,7 @@ test('a delayed receipt response cannot clear a different pending request', asyn
   await s(connect)
   f.checkpoint(1, [other])
   const request = f.deps.request
-  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>()
+  const started = deferred<void>(), resume = deferred<void>()
   f.deps.request = async (...args: any[]) => {
     const reply = await request(...args)
     started.resolve()
@@ -555,8 +564,8 @@ function workerFixture(
   let change!: () => void, revoke!: () => void, disconnected!: () => void
   let connectPort!: (port: unknown) => void, send!: (message: unknown) => Promise<void>
   const received: any[] = []
-  const started = Promise.withResolvers<AbortSignal>()
-  const paused = Promise.withResolvers<void>()
+  const started = deferred<AbortSignal>()
+  const paused = deferred<void>()
   const local = {
     get: async (k: string) => ({ [k]: f.db[k] }),
     set: async (v: object) => { Object.assign(f.db, v) },
@@ -693,7 +702,7 @@ test('a reset before the first owner message still rejects the stale port', asyn
 })
 
 test('a port waiting for permission stays bound to its initial operation', async () => {
-  const viewPermission = Promise.withResolvers<boolean>()
+  const viewPermission = deferred<boolean>()
   const viewer = workerFixture(viewPermission.promise)
   const reading = viewer.send({ op: 'view', grant })
   await viewer.reset()
@@ -703,7 +712,7 @@ test('a port waiting for permission stays bound to its initial operation', async
   assert.equal(viewer.received.length, 1)
   assert.deepEqual(viewer.requests, ['directory'])
 
-  const ownerPermission = Promise.withResolvers<boolean>()
+  const ownerPermission = deferred<boolean>()
   const owner = workerFixture(ownerPermission.promise)
   const identifying = owner.send({ op: 'identify' })
   await owner.reset()
