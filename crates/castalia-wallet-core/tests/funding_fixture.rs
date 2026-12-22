@@ -76,6 +76,12 @@ fn signature(owner: &SigningKey, domain: &str, statement: &Value) -> String {
             .to_bytes(),
     )
 }
+#[test]
+fn fixture_refuses_the_canonical_mainnet_profile() {
+    let owner = SigningKey::from_bytes(&[1; 32]).verifying_key().to_bytes();
+    assert!(FundingFixtureSession::fresh(owner, CardanoFundingNetworkV1::mainnet()).is_err());
+}
+
 fn new_session(owner: &SigningKey, ttl: Duration) -> FundingFixtureSession {
     let network = CardanoFundingNetworkV1::testnet(42, &"22".repeat(32)).unwrap();
     FundingFixtureSession::fresh_with_ttl(owner.verifying_key().to_bytes(), network, ttl).unwrap()

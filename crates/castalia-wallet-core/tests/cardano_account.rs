@@ -93,7 +93,7 @@ fn accepts_explicit_testnet_magic_bounds_and_roundtrips_profile() {
     }
 }
 #[test]
-fn rejects_mainnet_and_ambiguous_numeric_or_network_profiles() {
+fn rejects_ambiguous_numeric_or_network_profiles() {
     for field in [json!("mainnet"), json!("preview"), json!(0), json!(null)] {
         let mut p = profile();
         p["network"] = field;
@@ -111,6 +111,62 @@ fn rejects_mainnet_and_ambiguous_numeric_or_network_profiles() {
         assert!(CardanoFundingNetworkV1::from_json(&serde_json::to_vec(&p).unwrap()).is_err());
     }
 }
+#[test]
+fn mainnet_profile_uses_only_the_public_chain_configuration() {
+    let mainnet = CardanoFundingNetworkV1::mainnet();
+    let encoded = serde_json::to_value(&mainnet).unwrap();
+    assert_eq!(encoded["network"], "mainnet");
+    assert_eq!(mainnet.network_magic(), 764_824_073);
+    assert_eq!(
+        mainnet.genesis_hash(),
+        "1a3be38bcbb7911969283716ad7aa550250226b76a61fc51cc9a9a35d9276d81"
+    );
+    assert_eq!(
+        CardanoFundingNetworkV1::from_json(&serde_json::to_vec(&encoded).unwrap()).unwrap(),
+        mainnet,
+    );
+    for (field, replacement) in [
+        ("networkMagic", json!(1)),
+        ("genesisHash", json!("22".repeat(32))),
+        ("genesisKind", json!("byron-genesis")),
+    ] {
+        let mut invalid = encoded.clone();
+        invalid[field] = replacement;
+        assert!(
+            CardanoFundingNetworkV1::from_json(&serde_json::to_vec(&invalid).unwrap()).is_err()
+        );
+    }
+}
+
+#[test]
+fn mainnet_recovers_the_existing_key_and_uses_the_mainnet_address() {
+    let original = fixture_wallet();
+    let mainnet = CardanoFundingNetworkV1::mainnet();
+    let mainnet_account = original.cardano_funding_account(&mainnet).unwrap();
+    let testnet_account = original.cardano_funding_account(&network(1, "22")).unwrap();
+    assert_eq!(
+        mainnet_account.payment_key_hash(),
+        testnet_account.payment_key_hash()
+    );
+    assert_eq!(
+        mainnet_account.payment_public_key(),
+        testnet_account.payment_public_key()
+    );
+    assert_eq!(
+        mainnet_account.address(),
+        "addr1vxw9tsfvgpu5qspuly54uq5a0nxrn23v8qstfa6dd2ftunsvuka9n",
+    );
+    assert_ne!(mainnet_account.address(), testnet_account.address());
+    let encrypted = original
+        .export_randomized("synthetic recovery passphrase")
+        .unwrap();
+    let restored = import_wallet(encrypted.as_bytes(), "synthetic recovery passphrase").unwrap();
+    assert_eq!(
+        restored.cardano_funding_account(&mainnet).unwrap(),
+        mainnet_account
+    );
+}
+
 #[test]
 fn rejects_malformed_genesis_and_unknown_missing_or_duplicate_fields() {
     for hash in [

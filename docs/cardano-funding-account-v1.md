@@ -61,11 +61,15 @@ matching that revision's configured `ShelleyGenesisHash`; this comparison enable
 no mainnet operation. Scalus conformance fixtures bind a separately tagged
 synthetic manifest and must not label it a real Shelley genesis file.
 
-Mainnet is deliberately rejected by this non-production profile. The existing
-mainnet-only preview account output remains available and unchanged.
+`CardanoFundingNetworkV1::mainnet()` selects the public Cardano mainnet
+configuration. JSON with `network` set to `mainnet` must match network magic
+`764824073` and the pinned Shelley genesis hash above. The existing public
+mainnet preview account output retains its exact bytes. The funding execution
+fixture accepts only testnet profiles.
 
 Testnet enterprise addresses use Shelley header byte `0x60` and Bech32 HRP
-`addr_test`, per [CIP-19](https://cips.cardano.org/cip/CIP-0019). All test networks
+`addr_test`. Mainnet uses header byte `0x61` and HRP `addr`, per
+[CIP-19](https://cips.cardano.org/cip/CIP-0019). All test networks
 share that address network tag. Consequently the same root yields the same
 payment key and Shelley address across testnet contexts, while descriptor
 comparison retains the exact magic and genesis hash. No unlinkability claim is
