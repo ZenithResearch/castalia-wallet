@@ -9,11 +9,14 @@ use crate::{CustodyError, OpenedWallet, Result, chain_accounts::cardano_payment_
 const NETWORK_SCHEMA: &str = "castalia.cardano-funding-network.v1";
 const GENESIS_KIND: &str = "shelley-genesis-raw-json-blake2b256";
 const MAX_NETWORK_PROFILE_BYTES: usize = 1024;
+const MAINNET_MAGIC: u32 = 764_824_073;
+const MAINNET_SHELLEY_GENESIS_HASH: &str =
+    "1a3be38bcbb7911969283716ad7aa550250226b76a61fc51cc9a9a35d9276d81";
 
 /// Explicit caller-supplied deployment context, not evidence of an authenticated node.
 ///
-/// This non-production profile admits testnets only. Magic and genesis are not
-/// encoded in a Shelley address; the later provider must independently verify both.
+/// The provider must verify deployment identity independently. The Shelley
+/// address has a network tag but does not encode magic or genesis.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CardanoFundingNetworkV1 {
@@ -35,6 +38,17 @@ struct NetworkInput {
 }
 
 impl CardanoFundingNetworkV1 {
+    /// Use the pinned public Cardano mainnet configuration.
+    pub fn mainnet() -> Self {
+        Self {
+            schema: NETWORK_SCHEMA.into(),
+            network: "mainnet".into(),
+            network_magic: MAINNET_MAGIC,
+            genesis_kind: GENESIS_KIND.into(),
+            genesis_hash: MAINNET_SHELLEY_GENESIS_HASH.into(),
+        }
+    }
+
     /// Construct shape-validated context. This does not admit a network or a node.
     pub fn testnet(network_magic: u32, genesis_hash: &str) -> Result<Self> {
         if genesis_hash.len() != 64
@@ -70,13 +84,23 @@ impl CardanoFundingNetworkV1 {
             return Err(CustodyError::InvalidWalletFile);
         }
         let input: NetworkInput = serde_json::from_slice(raw).map_err(closed)?;
-        if input.schema != NETWORK_SCHEMA
-            || input.network != "testnet"
-            || input.genesis_kind != GENESIS_KIND
-        {
+        if input.schema != NETWORK_SCHEMA || input.genesis_kind != GENESIS_KIND {
             return Err(CustodyError::InvalidWalletFile);
         }
-        Self::testnet(input.network_magic, &input.genesis_hash)
+        match input.network.as_str() {
+            "testnet" => Self::testnet(input.network_magic, &input.genesis_hash),
+            "mainnet"
+                if input.network_magic == MAINNET_MAGIC
+                    && input.genesis_hash == MAINNET_SHELLEY_GENESIS_HASH =>
+            {
+                Ok(Self::mainnet())
+            }
+            _ => Err(CustodyError::InvalidWalletFile),
+        }
+    }
+
+    pub fn is_mainnet(&self) -> bool {
+        self.network == "mainnet"
     }
 
     pub fn network_magic(&self) -> u32 {
@@ -132,11 +156,16 @@ impl OpenedWallet {
         let root = Zeroizing::new(self.signing_key.to_bytes());
         let (public, hash) = cardano_payment_public(&root)?;
         let mut address_bytes = [0_u8; 29];
-        address_bytes[0] = 0x60; // Shelley enterprise key address, testnet tag zero.
+        // Shelley enterprise key address with the selected network tag.
+        let (header, prefix) = if network.is_mainnet() {
+            (0x61, "addr")
+        } else {
+            (0x60, "addr_test")
+        };
+        address_bytes[0] = header;
         address_bytes[1..].copy_from_slice(&hash);
-        let address =
-            bech32::encode::<Bech32>(Hrp::parse("addr_test").map_err(closed)?, &address_bytes)
-                .map_err(closed)?;
+        let address = bech32::encode::<Bech32>(Hrp::parse(prefix).map_err(closed)?, &address_bytes)
+            .map_err(closed)?;
         Ok(CardanoFundingAccountV1 {
             schema: "castalia.cardano-funding-account.v1".into(),
             authority: "descriptor-only".into(),

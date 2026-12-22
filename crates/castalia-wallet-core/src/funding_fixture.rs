@@ -148,6 +148,9 @@ impl FundingFixtureSession {
         network: CardanoFundingNetworkV1,
         ttl: Duration,
     ) -> FixtureResult<Self> {
+        if network.is_mainnet() {
+            return Err(FixtureError("funding fixture requires a testnet profile"));
+        }
         if ttl.is_zero() || ttl > Duration::from_secs(60) {
             return Err(FixtureError("invalid fixture TTL"));
         }
