@@ -1,6 +1,7 @@
 //! Wallet-owned Marsh creation transcript and bounded input decoding.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub const MAX_JSON_BYTES: usize = 65536;
 pub fn parse(raw: &str) -> Result<Value> {
