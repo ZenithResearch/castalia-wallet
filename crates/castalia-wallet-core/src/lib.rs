@@ -62,6 +62,14 @@ pub fn wallet_core_version() -> String {
 mod cardano_account;
 pub use cardano_account::{CardanoFundingAccountV1, CardanoFundingNetworkV1};
 mod chain_accounts;
+#[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
+mod marsh_creation;
+#[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
+mod preprod_marsh;
+#[cfg(feature = "preprod-marsh")]
+mod preprod_payment;
+#[cfg(feature = "preprod-marsh")]
+pub use preprod_payment::PreprodPaymentAccount;
 mod membership_presentation_v2;
 pub use chain_accounts::*;
 pub use membership_presentation_v2::*;

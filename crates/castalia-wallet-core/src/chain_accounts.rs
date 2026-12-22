@@ -162,7 +162,12 @@ pub(crate) fn cardano_payment_public(root: &[u8; 32]) -> Result<([u8; 32], [u8; 
     Ok((public, payment_hash))
 }
 
-fn derived_chain_seed(root: &[u8; 32], domain: &str, account_index: u32, attempt: u32) -> [u8; 32] {
+pub(crate) fn derived_chain_seed(
+    root: &[u8; 32],
+    domain: &str,
+    account_index: u32,
+    attempt: u32,
+) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new_derive_key(domain);
     hasher.update(root);
     hasher.update(&account_index.to_be_bytes());
