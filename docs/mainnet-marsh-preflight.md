@@ -40,3 +40,28 @@ funding ledger validators supply reference behavior for these cases.
 A production witness also requires a custody-owned approval lifecycle with
 generation/session binding, invalidation and one-use consumption after
 independent context verification.
+
+## Native custody fixture
+
+Run the fixture with the locked Wallet Core toolchain.
+
+```sh
+cargo +1.96.0 test --locked -p castalia-wallet-core \
+  --features mainnet-marsh-preflight,funding-fixtures --lib fixture_custody
+```
+
+The fixture is compiled only into native unit tests and owns a fixed synthetic
+wallet, fixed synthetic deployment digest and chain point, and a pinned
+public verifier. It authenticates a domain-separated statement covering the
+point, deployment, Wallet-specific anchors, exact contribution terms, body and
+source hashes, and a custody-generated session and generation. Once the body
+passes contribution validation, the authenticated statement digest identifies
+the review. The fixture's approval control consumes that review. The witness
+step consumes approval before comparing the review identifier or exact body.
+New challenges and cancellation clear prior state. The test verifies the
+witness under the existing recovered payment public key.
+
+Production activation requires an authenticated, independently provisioned
+mainnet policy and ledger evidence source plus a custody-owned approval
+control. The shipped methods remain preflight-only even with the feature
+enabled.

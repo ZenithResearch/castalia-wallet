@@ -289,6 +289,9 @@ impl OpenedWallet {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(all(feature = "funding-fixtures", not(target_arch = "wasm32")))]
+    mod fixture_custody;
+
     use super::*;
     use serde_json::{Value, json};
 
