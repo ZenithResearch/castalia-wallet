@@ -65,3 +65,17 @@ Production activation requires an authenticated, independently provisioned
 mainnet policy and ledger evidence source plus a custody-owned approval
 control. The shipped methods remain preflight-only even with the feature
 enabled.
+
+To emit the deterministic public synthetic transaction, original body and
+witness vector, filter the passing unit test's captured output.
+
+```sh
+cargo +1.96.0 test --locked -p castalia-wallet-core \
+  --features mainnet-marsh-preflight,funding-fixtures --lib \
+  contribution_witness_uses_recovered_payment_key_and_is_consumed_once \
+  -- --nocapture | sed -n 's/^CASTALIA_SYNTHETIC_WITNESS=//p'
+```
+
+The source transaction references a fabricated predecessor. Its expiry and
+amounts are fixture values. The vector is for decoding, exact-byte comparison
+and signature verification in tests.

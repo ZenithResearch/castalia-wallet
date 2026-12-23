@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Emit a deterministic public fixture transaction and witness from the native custody test — supports cross-language decoding and exact body comparison.
+
 - Add a native Wallet custody unit-test fixture for point-bound mainnet contribution approval — exercises one-use witness issuance with synthetic evidence and leaves shipped preflight witness-free.
 
 - Align mainnet Marsh preflight output indices with the Web unsigned 16-bit range — prevents Wallet accepting outpoints the Web gateway rejects.

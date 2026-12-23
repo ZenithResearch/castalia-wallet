@@ -226,7 +226,16 @@ struct Case {
 
 impl Case {
     fn new() -> Self {
-        let (body, anchors, source) = fixture(1, 0x71);
+        let (mut body, mut anchors, _) = fixture(1, 0x71);
+        let source = hex::decode(format!(
+            "a40081825820{}00018182581d61{KEY}186402140f01",
+            "00".repeat(32)
+        ))
+        .unwrap();
+        let source_hash = body_digest(&source);
+        body[6..38].copy_from_slice(&fixture_bytes(&source_hash));
+        anchors["bodyHash"] = json!(body_digest(&body));
+        anchors["inputs"][0]["txHash"] = json!(source_hash);
         let destination = bech32::encode::<bech32::Bech32>(
             bech32::Hrp::parse("addr").unwrap(),
             &[vec![0x71], vec![0x5a; 28]].concat(),
@@ -291,6 +300,24 @@ fn contribution_witness_uses_recovered_payment_key_and_is_consumed_once() {
         )
         .unwrap();
     assert!(custody.witness(request, &case.body).is_err());
+    let body_cbor = hex::encode(&case.body);
+    let source_body_cbor = hex::encode(&case.source);
+    let public_key = hex::encode(key);
+    let signature = hex::encode(signature);
+    let vector = json!({
+        "schema": "castalia.mainnet-marsh-fixture-witness.v1",
+        "bodyCbor": body_cbor,
+        "bodyHash": body_digest(&case.body),
+        "sourceBodyCbor": source_body_cbor,
+        "sourceTransactionCbor": format!("84{source_body_cbor}a0f5f6"),
+        "sourceBodyHash": body_digest(&case.source),
+        "anchors": serde_json::from_str::<Value>(&case.anchors).unwrap(),
+        "terms": serde_json::from_str::<Value>(&case.terms).unwrap(),
+        "witness": { "publicKey": public_key, "signature": signature },
+        "unsignedTransactionCbor": format!("84{body_cbor}a0f5f6"),
+        "signedTransactionCbor": format!("84{body_cbor}a10081825820{public_key}5840{signature}f5f6"),
+    });
+    println!("CASTALIA_SYNTHETIC_WITNESS={vector}");
 }
 
 #[test]
