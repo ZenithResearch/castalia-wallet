@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Align mainnet Marsh preflight output indices with the Web unsigned 16-bit range — prevents Wallet accepting outpoints the Web gateway rejects.
+
 - Add opt-in mainnet Marsh preflight for exact transaction bodies and plain ADA contributions — lets custody integrations verify body and contribution terms before any mainnet authorization path is enabled.
 
 - Make the standalone Safari extension plist explicit and complete — separates host-only launch metadata and records normal ad-hoc signing/destination qualification failures without bypassing Apple checks.

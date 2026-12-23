@@ -25,7 +25,7 @@ enum Operation {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Input {
     tx_hash: String,
-    output_index: u32,
+    output_index: u16,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -68,7 +68,7 @@ fn refs(entries: Option<&Node>) -> CborResult<BTreeSet<Input>> {
             };
             let hash = hash.bytes()?;
             let output_index =
-                u32::try_from(index.int()?).map_err(|_| CborError("invalid input index"))?;
+                u16::try_from(index.int()?).map_err(|_| CborError("invalid input index"))?;
             if hash.len() != 32
                 || !result.insert(Input {
                     tx_hash: hex::encode(hash),
@@ -269,7 +269,7 @@ impl OpenedWallet {
         let source = cardano_cbor::parse(source_body)?
             .required(1)?
             .array()?
-            .get(source.output_index as usize)
+            .get(usize::from(source.output_index))
             .ok_or(CborError("source output missing"))
             .and_then(plain_ada)
             .map(|(address, amount)| (address == change_address, amount))?;
@@ -341,6 +341,33 @@ mod tests {
         let (body, mut anchors, _) = fixture(1, 0x71);
         anchors["inputs"][0]["outputIndex"] = json!(1);
         assert!(inspect(&body, &anchors.to_string(), KEY).is_err());
+    }
+
+    #[test]
+    fn output_index_matches_web_unsigned_16_bit_boundary() {
+        let (body, mut anchors, _) = fixture(1, 0x71);
+        // The fixture's first input index occupies byte 38.
+        assert_eq!(body[38], 0);
+        let with_index = |index: &[u8]| [&body[..38], index, &body[39..]].concat();
+
+        let max = with_index(&[0x19, 0xff, 0xff]);
+        anchors["inputs"][0]["outputIndex"] = json!(65535);
+        anchors["bodyHash"] = json!(body_digest(&max));
+        assert!(inspect(&max, &anchors.to_string(), KEY).is_ok());
+
+        let over_max = with_index(&[0x1a, 0x00, 0x01, 0x00, 0x00]);
+        anchors["bodyHash"] = json!(body_digest(&over_max));
+        assert_eq!(
+            inspect(&over_max, &anchors.to_string(), KEY),
+            Err(CborError("invalid input index"))
+        );
+
+        anchors["bodyHash"] = json!(body_digest(&max));
+        anchors["inputs"][0]["outputIndex"] = json!(65536);
+        assert_eq!(
+            inspect(&max, &anchors.to_string(), KEY),
+            Err(CborError("invalid mainnet preflight anchors"))
+        );
     }
 
     #[test]

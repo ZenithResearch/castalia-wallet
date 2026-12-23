@@ -11,7 +11,7 @@ The anchor object carries `operation` (`create`, `contribute`, or `withdraw`),
 `bodyHash` (Cardano Blake2b-256 of the exact raw body), `manifestSha256`,
 `expectedSigner` (derived payment key hash), and the exact lists of
 `inputs`, `referenceInputs` and `collateralInputs` as
-`{txHash, outputIndex}` objects. The body must carry explicit ledger network
+`{txHash, outputIndex}` objects with output indices from 0 through 65535. The body must carry explicit ledger network
 field 15 set to 1. Builders must set it before computing fees or reviewing the
 body. Output addresses must be mainnet Shelley base or enterprise addresses.
 The checked operation and manifest digest in the structural report are
