@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Compile a dormant native mainnet contribution custody flow — reuses exact preflight and one-use review semantics behind build-time trust pins and a trusted Wallet host boundary.
+
 - Emit a deterministic public fixture transaction and witness from the native custody test — supports cross-language decoding and exact body comparison.
 
 - Add a native Wallet custody unit-test fixture for point-bound mainnet contribution approval — exercises one-use witness issuance with synthetic evidence and leaves shipped preflight witness-free.

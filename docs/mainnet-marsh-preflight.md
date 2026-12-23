@@ -4,7 +4,7 @@ Wallet Core's `mainnet-marsh-preflight` feature adds two custody-worker methods,
 `preflightMainnetMarsh(body, anchorsJson)` and
 `preflightMainnetMarshContribution(body, anchorsJson, termsJson, sourceBody)`.
 Both take the raw Cardano transaction body, require an opened Wallet, and return
-a JSON structural report. The default WASM has neither method. The feature
+a JSON structural report. The default WASM has neither method. The WASM ABI
 provides no review state, approval token, signature, witness or submission.
 
 The anchor object carries `operation` (`create`, `contribute`, or `withdraw`),
@@ -47,10 +47,11 @@ Run the fixture with the locked Wallet Core toolchain.
 
 ```sh
 cargo +1.96.0 test --locked -p castalia-wallet-core \
-  --features mainnet-marsh-preflight,funding-fixtures --lib fixture_custody
+  --features mainnet-marsh-preflight,funding-fixtures --lib contribution_custody
 ```
 
-The fixture is compiled only into native unit tests and owns a fixed synthetic
+The fixture inputs are compiled only into native unit tests. The fixture drives
+the native contribution custody implementation with a fixed synthetic
 wallet, fixed synthetic deployment digest and chain point, and a pinned
 public verifier. It authenticates a domain-separated statement covering the
 point, deployment, Wallet-specific anchors, exact contribution terms, body and
@@ -79,3 +80,20 @@ cargo +1.96.0 test --locked -p castalia-wallet-core \
 The source transaction references a fabricated predecessor. Its expiry and
 amounts are fixture values. The vector is for decoding, exact-byte comparison
 and signature verification in tests.
+
+
+## Native contribution custody
+
+The opt-in native `ContributionCustody` owns the opened Wallet and takes an
+independently resolved chain point from its trusted native host. The Wallet
+build must pin both `CASTALIA_MAINNET_MARSH_MANIFEST_SHA256` and
+`CASTALIA_MAINNET_MARSH_EVIDENCE_PUBLIC_KEY` at compile time. The unprovisioned
+build refuses to open custody. The native host must keep this API away from
+web callers, own approval in its trusted Wallet UI, and independently resolve
+the current point before witness issuance. Point changes consume the prior
+approval and require a fresh review. No contribution reference input is
+required. The WASM ABI continues to expose only preflight.
+
+Production still requires operator-selected pins, authenticated fresh point
+and source evidence, and an installed native host integrating the Wallet UI
+and witness handoff.

@@ -200,13 +200,17 @@ fn plain_ada(output: &Node) -> CborResult<(&[u8], u64)> {
 }
 
 fn body_digest(body: &[u8]) -> String {
+    hex::encode(body_digest_bytes(body))
+}
+
+fn body_digest_bytes(body: &[u8]) -> [u8; 32] {
     let mut hasher = Blake2bVar::new(32).expect("fixed digest length");
     hasher.update(body);
     let mut digest = [0; 32];
     hasher
         .finalize_variable(&mut digest)
         .expect("fixed digest buffer");
-    hex::encode(digest)
+    digest
 }
 
 impl OpenedWallet {
@@ -289,15 +293,12 @@ impl OpenedWallet {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(all(feature = "funding-fixtures", not(target_arch = "wasm32")))]
-    mod fixture_custody;
-
     use super::*;
     use serde_json::{Value, json};
 
-    const KEY: &str = "9c55c12c407940403cf9295e029d7ccc39aa2c3820b4f74d6a92be4e";
+    pub(super) const KEY: &str = "9c55c12c407940403cf9295e029d7ccc39aa2c3820b4f74d6a92be4e";
 
-    fn vector_wallet() -> OpenedWallet {
+    pub(super) fn vector_wallet() -> OpenedWallet {
         let vector: Value = serde_json::from_str(include_str!(
             "../../../docs/contracts/castalia-wallet-custody-v1.vector.json"
         ))
@@ -309,7 +310,7 @@ mod tests {
         .unwrap()
     }
 
-    fn fixture(network: u8, gift_header: u8) -> (Vec<u8>, Value, Vec<u8>) {
+    pub(super) fn fixture(network: u8, gift_header: u8) -> (Vec<u8>, Value, Vec<u8>) {
         let source = hex::decode(format!("a1018182581d61{KEY}1864")).unwrap();
         let input = body_digest(&source);
         let gift = "5a".repeat(28);
@@ -405,3 +406,6 @@ mod tests {
         assert!(run(&anchors, &terms, &source).is_err());
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod contribution_custody;
