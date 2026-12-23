@@ -835,3 +835,31 @@ mod wallet_castaway_tests {
     any(target_arch = "wasm32", test)
 ))]
 mod publication;
+
+#[cfg(feature = "mainnet-marsh-preflight")]
+#[wasm_bindgen]
+impl WebWalletCustody {
+    #[wasm_bindgen(js_name = preflightMainnetMarsh)]
+    pub fn preflight_mainnet_marsh(
+        &self,
+        body: &[u8],
+        anchors_json: &str,
+    ) -> core::result::Result<String, JsValue> {
+        self.wallet()?
+            .preflight_mainnet_marsh(body, anchors_json)
+            .map_err(|error| JsValue::from_str(error.0))
+    }
+
+    #[wasm_bindgen(js_name = preflightMainnetMarshContribution)]
+    pub fn preflight_mainnet_marsh_contribution(
+        &self,
+        body: &[u8],
+        anchors_json: &str,
+        terms_json: &str,
+        source_body: &[u8],
+    ) -> core::result::Result<String, JsValue> {
+        self.wallet()?
+            .preflight_mainnet_marsh_contribution(body, anchors_json, terms_json, source_body)
+            .map_err(|error| JsValue::from_str(error.0))
+    }
+}

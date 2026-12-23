@@ -1,0 +1,42 @@
+# Mainnet Marsh preflight
+
+Wallet Core's `mainnet-marsh-preflight` feature adds two custody-worker methods,
+`preflightMainnetMarsh(body, anchorsJson)` and
+`preflightMainnetMarshContribution(body, anchorsJson, termsJson, sourceBody)`.
+Both take the raw Cardano transaction body, require an opened Wallet, and return
+a JSON structural report. The default WASM has neither method. The feature
+provides no review state, approval token, signature, witness or submission.
+
+The anchor object carries `operation` (`create`, `contribute`, or `withdraw`),
+`bodyHash` (Cardano Blake2b-256 of the exact raw body), `manifestSha256`,
+`expectedSigner` (derived payment key hash), and the exact lists of
+`inputs`, `referenceInputs` and `collateralInputs` as
+`{txHash, outputIndex}` objects. The body must carry explicit ledger network
+field 15 set to 1. Builders must set it before computing fees or reviewing the
+body. Output addresses must be mainnet Shelley base or enterprise addresses.
+The checked operation and manifest digest in the structural report are
+caller claims. Body network does not attest a node, chain tip or deployment.
+
+The contribution method additionally checks the reviewed
+`destinationAddress`, `lovelace`, `fee`, `changeLovelace` and `expirySlot`.
+The destination must be a mainnet enterprise script address. The body contains
+one plain ADA gift output and one plain ADA change output at the Wallet's
+mainnet enterprise address, with the Wallet as its only explicit signer.
+The one referenced plain ADA source output must match the supplied source
+transaction body hash and index and exactly fund both outputs and the fee.
+The preflight takes ADA contributions only. A custody integration must verify
+the destination against an authenticated installation profile and Marsh state,
+resolve the source on the independently identified mainnet, confirm it is
+unspent and check current fee, minimum-ADA and expiry policy.
+
+Creation and withdrawal receive structural checking only. Before creation
+authorization, custody needs authenticated manifest and ledger evidence for
+the Marsh script, seed and reference inputs, mint and datum, holder authority,
+controller, beneficiaries and reviewed allocation. Before withdrawal
+authorization, custody needs authenticated evidence for the Marsh state,
+contribution inputs, settlement outputs, entitlement and carry updates,
+redeemer, signer, fee and change. The existing Preprod wallet policy and
+funding ledger validators supply reference behavior for these cases.
+A production witness also requires a custody-owned approval lifecycle with
+generation/session binding, invalidation and one-use consumption after
+independent context verification.

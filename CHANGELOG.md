@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add opt-in mainnet Marsh preflight for exact transaction bodies and plain ADA contributions — lets custody integrations verify body and contribution terms before any mainnet authorization path is enabled.
+
 - Make the standalone Safari extension plist explicit and complete — separates host-only launch metadata and records normal ad-hoc signing/destination qualification failures without bypassing Apple checks.
 
 - Add a no-authority Safari membership handoff and standalone Apple host to the production Castalia Directory and My Castalia pages — keeps viewer access separate from admission and publication without creating another custody or enrollment path.
