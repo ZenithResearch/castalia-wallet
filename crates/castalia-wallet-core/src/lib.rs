@@ -843,3 +843,11 @@ pub mod session_signer;
 compile_error!("funding-fixtures is a native-only synthetic test interface");
 #[cfg(all(feature = "funding-fixtures", not(target_arch = "wasm32")))]
 pub mod funding_fixture;
+
+#[cfg(any(
+    feature = "mainnet-marsh-preflight",
+    all(feature = "funding-fixtures", not(target_arch = "wasm32"))
+))]
+mod cardano_cbor;
+#[cfg(feature = "mainnet-marsh-preflight")]
+pub mod mainnet_marsh_preflight;

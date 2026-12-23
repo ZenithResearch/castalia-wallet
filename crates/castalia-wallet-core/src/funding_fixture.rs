@@ -1,5 +1,6 @@
 //! Opt-in disposable synthetic fixture custody. Never a production permission/consent API.
-mod cbor;
+use crate::cardano_cbor as cbor;
+pub use crate::cardano_cbor::{CborError as FixtureError, CborResult as FixtureResult};
 mod v2;
 use crate::{CardanoFundingAccountV1, CardanoFundingNetworkV1, OpenedWallet};
 use blake2::{
@@ -27,16 +28,6 @@ const STATE_TOKEN: &str = "544541504f545f53544154455f5631";
 const MAX_TX: usize = 32768;
 const MAX_PENDING: usize = 8;
 const MAX_JSON_INTEGER: u64 = 9_007_199_254_740_991;
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FixtureError(pub &'static str);
-impl std::fmt::Display for FixtureError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0)
-    }
-}
-impl std::error::Error for FixtureError {}
-pub type FixtureResult<T> = std::result::Result<T, FixtureError>;
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct FixtureProfile {

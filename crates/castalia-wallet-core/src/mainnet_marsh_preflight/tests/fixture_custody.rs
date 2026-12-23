@@ -1,0 +1,239 @@
+use super::*;
+use crate::mainnet_marsh_preflight::tests::{KEY, fixture, vector_wallet};
+use ed25519_dalek::{Signer, SigningKey};
+use serde_json::{Value, json};
+
+const TEST_ROOT: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+const TEST_AUTHORITY: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+
+fn fixture_custody() -> ContributionCustody {
+    ContributionCustody::new(
+        vector_wallet(),
+        Point {
+            block_hash: [0x93; 32],
+            slot: 99,
+        },
+        "ab".repeat(32),
+        VerifyingKey::from_bytes(&fixture_bytes(TEST_AUTHORITY)).unwrap(),
+    )
+    .unwrap()
+}
+
+impl ContributionCustody {
+    fn fixture_witness(&mut self, id: ReviewId, body: &[u8]) -> CborResult<([u8; 32], [u8; 64])> {
+        self.witness(id, body, &self.point.clone())
+    }
+}
+
+fn fixture_bytes(s: &str) -> [u8; 32] {
+    hex::decode(s).unwrap().try_into().unwrap()
+}
+
+fn proof(
+    candidate: &Candidate<'_>,
+    request: Challenge,
+    point: &Point,
+    manifest: &str,
+) -> Signature {
+    SigningKey::from_bytes(&fixture_bytes(TEST_ROOT)).sign(&signature_bytes(
+        &candidate.evidence(request, point, manifest),
+    ))
+}
+
+struct Case {
+    body: Vec<u8>,
+    source: Vec<u8>,
+    anchors: String,
+    terms: String,
+}
+
+impl Case {
+    fn new() -> Self {
+        let (mut body, mut anchors, _) = fixture(1, 0x71);
+        let source = hex::decode(format!(
+            "a40081825820{}00018182581d61{KEY}186402140f01",
+            "00".repeat(32)
+        ))
+        .unwrap();
+        let source_hash = body_digest(&source);
+        body[6..38].copy_from_slice(&fixture_bytes(&source_hash));
+        anchors["bodyHash"] = json!(body_digest(&body));
+        anchors["inputs"][0]["txHash"] = json!(source_hash);
+        let destination = bech32::encode::<bech32::Bech32>(
+            bech32::Hrp::parse("addr").unwrap(),
+            &[vec![0x71], vec![0x5a; 28]].concat(),
+        )
+        .unwrap();
+        let terms = json!({
+            "destinationAddress": destination,
+            "lovelace": 40, "fee": 10, "changeLovelace": 50, "expirySlot": 100,
+        })
+        .to_string();
+        Self {
+            body,
+            source,
+            anchors: anchors.to_string(),
+            terms,
+        }
+    }
+
+    fn candidate(&self) -> Candidate<'_> {
+        Candidate {
+            body: &self.body,
+            source: &self.source,
+            anchors: &self.anchors,
+            terms: &self.terms,
+        }
+    }
+}
+
+fn prepare(custody: &mut ContributionCustody, case: &Case) -> ReviewId {
+    let request = custody.begin().unwrap();
+    let proof = proof(
+        &case.candidate(),
+        request,
+        &custody.point,
+        &custody.manifest,
+    );
+    custody.prepare(request, case.candidate(), &proof).unwrap()
+}
+
+#[test]
+fn contribution_witness_uses_recovered_payment_key_and_is_consumed_once() {
+    let mut custody = fixture_custody();
+    let case = Case::new();
+    let request = prepare(&mut custody, &case);
+    assert!(custody.fixture_witness(request, &case.body).is_err());
+    let request = prepare(&mut custody, &case);
+    custody.approve(request).unwrap();
+    let (key, signature) = custody.fixture_witness(request, &case.body).unwrap();
+    assert_eq!(
+        hex::encode(key),
+        custody
+            .wallet
+            .cardano_funding_account(&CardanoFundingNetworkV1::mainnet())
+            .unwrap()
+            .payment_public_key()
+    );
+    VerifyingKey::from_bytes(&key)
+        .unwrap()
+        .verify_strict(
+            &fixture_bytes(&body_digest(&case.body)),
+            &Signature::from_bytes(&signature),
+        )
+        .unwrap();
+    assert!(custody.fixture_witness(request, &case.body).is_err());
+    let body_cbor = hex::encode(&case.body);
+    let source_body_cbor = hex::encode(&case.source);
+    let public_key = hex::encode(key);
+    let signature = hex::encode(signature);
+    let vector = json!({
+        "schema": "castalia.mainnet-marsh-fixture-witness.v1",
+        "bodyCbor": body_cbor,
+        "bodyHash": body_digest(&case.body),
+        "sourceBodyCbor": source_body_cbor,
+        "sourceTransactionCbor": format!("84{source_body_cbor}a0f5f6"),
+        "sourceBodyHash": body_digest(&case.source),
+        "anchors": serde_json::from_str::<Value>(&case.anchors).unwrap(),
+        "terms": serde_json::from_str::<Value>(&case.terms).unwrap(),
+        "witness": { "publicKey": public_key, "signature": signature },
+        "unsignedTransactionCbor": format!("84{body_cbor}a0f5f6"),
+        "signedTransactionCbor": format!("84{body_cbor}a10081825820{public_key}5840{signature}f5f6"),
+    });
+    println!("CASTALIA_SYNTHETIC_WITNESS={vector}");
+}
+
+#[test]
+fn refuses_point_substitution_and_stale_or_changed_approval() {
+    let mut custody = fixture_custody();
+    let case = Case::new();
+    let request = custody.begin().unwrap();
+    let wrong = Point {
+        block_hash: [0x94; 32],
+        ..custody.point.clone()
+    };
+    let forged = proof(&case.candidate(), request, &wrong, &custody.manifest);
+    assert!(custody.prepare(request, case.candidate(), &forged).is_err());
+    assert!(
+        custody
+            .approve(ReviewId {
+                request,
+                evidence_sha256: [0; 32]
+            })
+            .is_err()
+    );
+
+    let request = prepare(&mut custody, &case);
+    custody.approve(request).unwrap();
+    custody.cancel();
+    assert!(custody.fixture_witness(request, &case.body).is_err());
+
+    let stale = prepare(&mut custody, &case);
+    let current = prepare(&mut custody, &case);
+    assert_ne!(stale, current);
+    assert!(custody.approve(stale).is_err());
+    assert!(custody.approve(current).is_err());
+
+    let request = prepare(&mut custody, &case);
+    custody.approve(request).unwrap();
+    let mut changed = case.body.clone();
+    changed.push(0);
+    assert!(custody.fixture_witness(request, &changed).is_err());
+    assert!(custody.fixture_witness(request, &case.body).is_err());
+}
+
+#[test]
+fn evidence_cannot_cross_sessions_or_be_reissued_for_changed_terms() {
+    let mut custody = fixture_custody();
+    let mut case = Case::new();
+    let original = custody.begin().unwrap();
+    let receipt = proof(
+        &case.candidate(),
+        original,
+        &custody.point,
+        &custody.manifest,
+    );
+
+    let mut replacement = fixture_custody();
+    let changed_session = replacement.begin().unwrap();
+    assert_eq!(original.generation, changed_session.generation);
+    assert_ne!(original.session, changed_session.session);
+    assert!(
+        replacement
+            .prepare(changed_session, case.candidate(), &receipt)
+            .is_err()
+    );
+
+    // Whitespace preserves contribution semantics but changes the signed
+    // review statement. Custody requires fresh evidence for the new bytes.
+    case.terms.push(' ');
+    assert!(
+        custody
+            .prepare(original, case.candidate(), &receipt)
+            .is_err()
+    );
+    assert!(
+        custody
+            .prepare(original, case.candidate(), &receipt)
+            .is_err()
+    );
+}
+
+#[test]
+fn unprovisioned_native_build_and_changed_current_point_fail_closed() {
+    let mut custody = fixture_custody();
+    if option_env!("CASTALIA_MAINNET_MARSH_MANIFEST_SHA256").is_none()
+        && option_env!("CASTALIA_MAINNET_MARSH_EVIDENCE_PUBLIC_KEY").is_none()
+    {
+        assert!(ContributionCustody::open(vector_wallet(), custody.point.clone()).is_err());
+    }
+    let case = Case::new();
+    let review = prepare(&mut custody, &case);
+    custody.approve(review).unwrap();
+    let changed = Point {
+        block_hash: [0x94; 32],
+        ..custody.point.clone()
+    };
+    assert!(custody.witness(review, &case.body, &changed).is_err());
+    assert!(custody.fixture_witness(review, &case.body).is_err());
+}

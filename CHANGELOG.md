@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Compile a dormant native mainnet contribution custody flow — reuses exact preflight and one-use review semantics behind build-time trust pins and a trusted Wallet host boundary.
+
+- Emit a deterministic public fixture transaction and witness from the native custody test — supports cross-language decoding and exact body comparison.
+
+- Add a native Wallet custody unit-test fixture for point-bound mainnet contribution approval — exercises one-use witness issuance with synthetic evidence and leaves shipped preflight witness-free.
+
+- Align mainnet Marsh preflight output indices with the Web unsigned 16-bit range — prevents Wallet accepting outpoints the Web gateway rejects.
+
+- Add opt-in mainnet Marsh preflight for exact transaction bodies and plain ADA contributions — lets custody integrations verify body and contribution terms before any mainnet authorization path is enabled.
+
 - Make the standalone Safari extension plist explicit and complete — separates host-only launch metadata and records normal ad-hoc signing/destination qualification failures without bypassing Apple checks.
 
 - Add a no-authority Safari membership handoff and standalone Apple host to the production Castalia Directory and My Castalia pages — keeps viewer access separate from admission and publication without creating another custody or enrollment path.
