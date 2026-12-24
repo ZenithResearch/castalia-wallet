@@ -316,11 +316,11 @@ impl ContributionCustody {
         };
         self.approve(id)?;
         let (key, signature) = self.witness(id, body, &point)?;
-        // Single Cardano vkey witness. Preserve the original body bytes.
-        let mut signed = Vec::with_capacity(unsigned.len() + 103);
+        // CML encodes the singleton vkey set with tag 258. Preserve the body bytes.
+        let mut signed = Vec::with_capacity(unsigned.len() + 106);
         signed.push(0x84);
         signed.extend_from_slice(body);
-        signed.extend_from_slice(&[0xa1, 0x00, 0x81, 0x82, 0x58, 0x20]);
+        signed.extend_from_slice(&[0xa1, 0x00, 0xd9, 0x01, 0x02, 0x81, 0x82, 0x58, 0x20]);
         signed.extend_from_slice(&key);
         signed.extend_from_slice(&[0x58, 0x40]);
         signed.extend_from_slice(&signature);

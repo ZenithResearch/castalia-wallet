@@ -305,6 +305,11 @@ fn host_binds_explicit_consent_and_independent_point_to_the_signed_envelope() {
     let signed = custody
         .complete_host_review(id, Some(&consent), &unsigned, || Ok(point.clone()))
         .unwrap();
+    assert_eq!(signed.len(), unsigned.len() + 106);
+    assert_eq!(
+        &signed[..case.body.len() + 1],
+        &unsigned[..case.body.len() + 1]
+    );
     let envelope = cardano_cbor::parse(&signed).unwrap();
     let [body, witnesses, valid, auxiliary] = envelope.array().unwrap() else {
         panic!("unexpected envelope")
@@ -312,7 +317,9 @@ fn host_binds_explicit_consent_and_independent_point_to_the_signed_envelope() {
     assert_eq!(&signed[body.start..body.end], &case.body);
     assert_eq!(valid.value, cardano_cbor::Value::Bool(true));
     assert_eq!(auxiliary.value, cardano_cbor::Value::Null);
-    let [witness] = witnesses.required(0).unwrap().array().unwrap() else {
+    let set = witnesses.required(0).unwrap();
+    assert_eq!(&signed[set.start..set.start + 4], &[0xd9, 0x01, 0x02, 0x81]);
+    let [witness] = set.set().unwrap() else {
         panic!("expected one witness")
     };
     let [key, signature] = witness.array().unwrap() else {
