@@ -248,7 +248,7 @@ mod tests {
 /// Crate-private and opt-in: only the fresh fixture session may request this witness.
 #[cfg(all(
     any(feature = "funding-fixtures", feature = "mainnet-marsh-preflight"),
-    not(target_arch = "wasm32")
+    any(not(target_arch = "wasm32"), feature = "mainnet-marsh-custody")
 ))]
 pub(crate) fn cardano_payment_fixture_witness(
     root: &[u8; 32],

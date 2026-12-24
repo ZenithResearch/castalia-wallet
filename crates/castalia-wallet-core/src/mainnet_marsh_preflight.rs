@@ -172,7 +172,7 @@ impl OpenedWallet {
 
 // The narrow ADA contribution builder uses one source and exactly one gift
 // and change output, mirroring the established donation envelope.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ContributionTerms {
     destination_address: String,
@@ -407,5 +407,7 @@ mod tests {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "mainnet-marsh-custody"))]
 pub mod contribution_custody;
+#[cfg(feature = "mainnet-marsh-custody")]
+pub mod custody;

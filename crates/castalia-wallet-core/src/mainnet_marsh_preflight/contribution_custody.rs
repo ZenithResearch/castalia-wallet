@@ -1,16 +1,27 @@
 //! Native-only mainnet contribution custody. Build pins and a trusted Wallet host are required.
 use super::*;
-use crate::chain_accounts::cardano_payment_fixture_witness;
-use ed25519_dalek::{Signature, VerifyingKey};
-use rand_core::{OsRng, RngCore};
-use zeroize::Zeroizing;
+#[cfg(not(target_arch = "wasm32"))]
+use {
+    crate::chain_accounts::cardano_payment_fixture_witness,
+    ed25519_dalek::{Signature, VerifyingKey},
+    rand_core::{OsRng, RngCore},
+    zeroize::Zeroizing,
+};
 
+#[cfg(all(
+    test,
+    any(feature = "funding-fixtures", feature = "mainnet-marsh-custody")
+))]
+pub(super) const TEST_ROOT: &str =
+    "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+
+#[cfg(not(target_arch = "wasm32"))]
 const DOMAIN: &[u8] = b"castalia/mainnet-marsh-contribution-evidence/v1\0";
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 pub struct Challenge {
-    session: [u8; 32],
-    generation: u32,
+    pub(super) session: [u8; 32],
+    pub(super) generation: u32,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -20,7 +31,7 @@ pub struct Point {
 }
 
 #[derive(Serialize)]
-struct Evidence<'a> {
+pub(super) struct Evidence<'a> {
     network: CardanoFundingNetworkV1,
     point: &'a Point,
     manifest_sha256: &'a str,
@@ -31,17 +42,19 @@ struct Evidence<'a> {
     source_hash: String,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn signature_bytes(evidence: &Evidence<'_>) -> Vec<u8> {
     let mut bytes = DOMAIN.to_vec();
     bytes.extend(serde_jcs::to_vec(evidence).expect("fixed contribution evidence"));
     bytes
 }
 
-fn sha256(bytes: &[u8]) -> [u8; 32] {
+pub(super) fn sha256(bytes: &[u8]) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     Sha256::digest(bytes).into()
 }
 
+#[derive(Clone, Copy)]
 pub struct Candidate<'a> {
     pub body: &'a [u8],
     pub source: &'a [u8],
@@ -50,7 +63,7 @@ pub struct Candidate<'a> {
 }
 
 impl Candidate<'_> {
-    fn evidence<'a>(
+    pub(super) fn evidence<'a>(
         &self,
         request: Challenge,
         point: &'a Point,
@@ -71,21 +84,22 @@ impl Candidate<'_> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReviewId {
-    request: Challenge,
-    evidence_sha256: [u8; 32],
+    pub(super) request: Challenge,
+    pub(super) evidence_sha256: [u8; 32],
 }
 
-struct Review {
-    id: ReviewId,
-    body: Vec<u8>,
+pub(super) struct Review {
+    pub(super) id: ReviewId,
+    pub(super) body: Vec<u8>,
 }
 
-enum Stage {
+pub(super) enum Stage {
     Challenged(Challenge),
     Reviewed(Review),
     Approved(Review),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct ContributionCustody {
     session: [u8; 32],
     generation: u32,
@@ -96,10 +110,20 @@ pub struct ContributionCustody {
     stage: Option<Stage>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl ContributionCustody {
     /// Open inside a trusted native Wallet host. The point must be selected and
     /// refreshed from its independently qualified mainnet ledger source.
     pub fn open(wallet: OpenedWallet, point: Point) -> CborResult<Self> {
+        if option_env!("CASTALIA_MAINNET_MARSH_EVIDENCE_PUBLIC_KEY").is_some_and(|key| {
+            key.eq_ignore_ascii_case(
+                "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+            )
+        }) {
+            return Err(CborError(
+                "fixture-only evidence cannot authorize native contributions",
+            ));
+        }
         let manifest = option_env!("CASTALIA_MAINNET_MARSH_MANIFEST_SHA256")
             .filter(|value| lowercase_hex(value, 32))
             .ok_or(CborError(
@@ -247,6 +271,6 @@ impl ContributionCustody {
     }
 }
 
-#[cfg(all(test, feature = "funding-fixtures"))]
+#[cfg(all(test, feature = "funding-fixtures", not(target_arch = "wasm32")))]
 #[path = "tests/fixture_custody.rs"]
 mod tests;
