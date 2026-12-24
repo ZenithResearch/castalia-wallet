@@ -293,3 +293,81 @@ fn rejects_fixture_pins_independently() {
     assert!(production_pins(&valid_manifest, TEST_AUTHORITY).is_err());
     assert!(production_pins(&valid_manifest, &TEST_AUTHORITY.to_uppercase()).is_err());
 }
+
+#[test]
+fn host_binds_explicit_consent_and_independent_point_to_the_signed_envelope() {
+    let case = Case::new();
+    let unsigned = [&[0x84][..], &case.body, &[0xa0, 0xf5, 0xf6]].concat();
+    let mut custody = fixture_custody();
+    let id = prepare(&mut custody, &case);
+    let consent = custody.review(id).unwrap().to_owned();
+    let point = custody.point.clone();
+    let signed = custody
+        .complete_host_review(id, Some(&consent), &unsigned, || Ok(point.clone()))
+        .unwrap();
+    let envelope = cardano_cbor::parse(&signed).unwrap();
+    let [body, witnesses, valid, auxiliary] = envelope.array().unwrap() else {
+        panic!("unexpected envelope")
+    };
+    assert_eq!(&signed[body.start..body.end], &case.body);
+    assert_eq!(valid.value, cardano_cbor::Value::Bool(true));
+    assert_eq!(auxiliary.value, cardano_cbor::Value::Null);
+    let [witness] = witnesses.required(0).unwrap().array().unwrap() else {
+        panic!("expected one witness")
+    };
+    let [key, signature] = witness.array().unwrap() else {
+        panic!("invalid witness")
+    };
+    let key: [u8; 32] = key.bytes().unwrap().try_into().unwrap();
+    let signature: [u8; 64] = signature.bytes().unwrap().try_into().unwrap();
+    VerifyingKey::from_bytes(&key)
+        .unwrap()
+        .verify_strict(
+            &body_digest_bytes(&case.body),
+            &Signature::from_bytes(&signature),
+        )
+        .unwrap();
+    assert!(
+        custody
+            .complete_host_review(id, Some(&consent), &unsigned, || Ok(point))
+            .is_err()
+    );
+}
+
+#[test]
+fn host_consumes_denial_changed_review_envelope_and_stale_inputs() {
+    let case = Case::new();
+    let unsigned = [&[0x84][..], &case.body, &[0xa0, 0xf5, 0xf6]].concat();
+    let mut custody = fixture_custody();
+    let point = custody.point.clone();
+    for failure in 0..5 {
+        let id = prepare(&mut custody, &case);
+        let consent = custody.review(id).unwrap().to_owned();
+        let mut proposed = consent.clone();
+        let mut candidate = unsigned.clone();
+        if failure == 1 {
+            proposed.push(' ');
+        }
+        if failure == 2 {
+            *candidate.last_mut().unwrap() = 0xf5;
+        }
+        let response = (failure != 0).then_some(proposed.as_str());
+        let result = custody.complete_host_review(id, response, &candidate, || {
+            if failure == 3 {
+                return Err(CborError("source no longer unspent"));
+            }
+            let mut current = point.clone();
+            if failure == 4 {
+                current.slot += 1;
+            }
+            Ok(current)
+        });
+        assert!(result.is_err(), "case {failure}");
+        assert!(custody.review(id).is_err());
+        assert!(
+            custody
+                .complete_host_review(id, Some(&consent), &unsigned, || Ok(point.clone()))
+                .is_err()
+        );
+    }
+}

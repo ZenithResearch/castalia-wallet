@@ -276,6 +276,58 @@ impl ContributionCustody {
         }
     }
 
+    /// Trusted native host only. The UI must return the exact displayed review
+    /// on explicit approval. The independent recheck verifies deployment,
+    /// unspent source and tip immediately before the one-use witness.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "private adapter awaiting the trusted native UI")
+    )]
+    pub(crate) fn complete_host_review(
+        &mut self,
+        id: ReviewId,
+        consent: Option<&str>,
+        unsigned: &[u8],
+        recheck: impl FnOnce() -> CborResult<Point>,
+    ) -> CborResult<Vec<u8>> {
+        let Some(Stage::Reviewed(review)) = self.stage.as_ref() else {
+            self.cancel();
+            return Err(CborError("no native contribution review"));
+        };
+        if review.id != id
+            || consent != Some(review.display.as_str())
+            || unsigned.len() != review.body.len() + 4
+            || unsigned[0] != 0x84
+            || unsigned[1..1 + review.body.len()] != review.body
+            || unsigned[1 + review.body.len()..] != [0xa0, 0xf5, 0xf6]
+        {
+            self.cancel();
+            return Err(CborError(
+                "contribution consent or unsigned transaction changed",
+            ));
+        }
+        let body = &unsigned[1..1 + review.body.len()];
+        let point = match recheck() {
+            Ok(point) => point,
+            Err(error) => {
+                self.cancel();
+                return Err(error);
+            }
+        };
+        self.approve(id)?;
+        let (key, signature) = self.witness(id, body, &point)?;
+        // Single Cardano vkey witness. Preserve the original body bytes.
+        let mut signed = Vec::with_capacity(unsigned.len() + 103);
+        signed.push(0x84);
+        signed.extend_from_slice(body);
+        signed.extend_from_slice(&[0xa1, 0x00, 0x81, 0x82, 0x58, 0x20]);
+        signed.extend_from_slice(&key);
+        signed.extend_from_slice(&[0x58, 0x40]);
+        signed.extend_from_slice(&signature);
+        signed.extend_from_slice(&[0xf5, 0xf6]);
+        Ok(signed)
+    }
+
     /// Called by the trusted native Wallet consent controller after displaying the reviewed terms.
     pub fn approve(&mut self, id: ReviewId) -> CborResult<()> {
         let Some(Stage::Reviewed(review)) = self.stage.take() else {
