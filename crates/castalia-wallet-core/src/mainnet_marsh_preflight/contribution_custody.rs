@@ -91,6 +91,8 @@ pub struct ReviewId {
 pub(super) struct Review {
     pub(super) id: ReviewId,
     pub(super) body: Vec<u8>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) display: String,
 }
 
 pub(super) enum Stage {
@@ -111,32 +113,35 @@ pub struct ContributionCustody {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn production_pins(manifest: &str, key: &str) -> CborResult<VerifyingKey> {
+    if !lowercase_hex(manifest, 32)
+        || manifest == "ab".repeat(32)
+        || key.eq_ignore_ascii_case(
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+        )
+    {
+        return Err(CborError(
+            "unprovisioned or fixture-only contribution authority",
+        ));
+    }
+    hex::decode(key)
+        .ok()
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        .and_then(|bytes| VerifyingKey::from_bytes(&bytes).ok())
+        .filter(|key| !key.is_weak())
+        .ok_or(CborError(
+            "mainnet contribution authority is not provisioned",
+        ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl ContributionCustody {
     /// Open inside a trusted native Wallet host. The point must be selected and
     /// refreshed from its independently qualified mainnet ledger source.
     pub fn open(wallet: OpenedWallet, point: Point) -> CborResult<Self> {
-        if option_env!("CASTALIA_MAINNET_MARSH_EVIDENCE_PUBLIC_KEY").is_some_and(|key| {
-            key.eq_ignore_ascii_case(
-                "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
-            )
-        }) {
-            return Err(CborError(
-                "fixture-only evidence cannot authorize native contributions",
-            ));
-        }
-        let manifest = option_env!("CASTALIA_MAINNET_MARSH_MANIFEST_SHA256")
-            .filter(|value| lowercase_hex(value, 32))
-            .ok_or(CborError(
-                "mainnet contribution authority is not provisioned",
-            ))?;
-        let authority = option_env!("CASTALIA_MAINNET_MARSH_EVIDENCE_PUBLIC_KEY")
-            .and_then(|value| hex::decode(value).ok())
-            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-            .and_then(|key| VerifyingKey::from_bytes(&key).ok())
-            .filter(|key| !key.is_weak())
-            .ok_or(CborError(
-                "mainnet contribution authority is not provisioned",
-            ))?;
+        let manifest = option_env!("CASTALIA_MAINNET_MARSH_MANIFEST_SHA256").unwrap_or_default();
+        let key = option_env!("CASTALIA_MAINNET_MARSH_EVIDENCE_PUBLIC_KEY").unwrap_or_default();
+        let authority = production_pins(manifest, key)?;
         Self::new(wallet, point, manifest.into(), authority)
     }
 
@@ -234,11 +239,41 @@ impl ContributionCustody {
             request,
             evidence_sha256: sha256(&bytes),
         };
+        let network = CardanoFundingNetworkV1::mainnet();
+        let account = self
+            .wallet
+            .cardano_funding_account(&network)
+            .map_err(|_| CborError("could not derive change address"))?;
+        let funding = terms
+            .lovelace
+            .checked_add(terms.change_lovelace)
+            .and_then(|total| total.checked_add(terms.fee))
+            .ok_or(CborError("contribution amount overflow"))?;
+        let display = serde_jcs::to_string(&serde_json::json!({
+            "schema": "castalia.mainnet-marsh-contribution-review.v1",
+            "network": network,
+            "point": self.point,
+            "anchors": anchors,
+            "terms": terms,
+            "reviewId": hex::encode(id.evidence_sha256),
+            "changeAddress": account.address(),
+            "fundingLovelace": funding
+        }))
+        .map_err(|_| CborError("could not display contribution review"))?;
         self.stage = Some(Stage::Reviewed(Review {
             id,
+            display,
             body: candidate.body.to_vec(),
         }));
         Ok(id)
+    }
+
+    /// Canonical display data is available only for the currently authenticated review.
+    pub fn review(&self, id: ReviewId) -> CborResult<&str> {
+        match &self.stage {
+            Some(Stage::Reviewed(review)) if review.id == id => Ok(&review.display),
+            _ => Err(CborError("contribution review is unavailable")),
+        }
     }
 
     /// Called by the trusted native Wallet consent controller after displaying the reviewed terms.

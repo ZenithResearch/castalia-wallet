@@ -237,3 +237,59 @@ fn unprovisioned_native_build_and_changed_current_point_fail_closed() {
     assert!(custody.witness(review, &case.body, &changed).is_err());
     assert!(custody.fixture_witness(review, &case.body).is_err());
 }
+
+#[test]
+fn trusted_review_displays_only_authenticated_terms_and_exact_funding() {
+    let mut custody = fixture_custody();
+    let case = Case::new();
+    let challenge = custody.begin().unwrap();
+    let forged = Signature::from_bytes(&[0; 64]);
+    assert!(
+        custody
+            .prepare(challenge, case.candidate(), &forged)
+            .is_err()
+    );
+    let id = prepare(&mut custody, &case);
+    let review: Value = serde_json::from_str(custody.review(id).unwrap()).unwrap();
+    assert_eq!(
+        review["schema"],
+        "castalia.mainnet-marsh-contribution-review.v1"
+    );
+    assert_eq!(review["reviewId"], hex::encode(id.evidence_sha256));
+    assert_eq!(
+        review["anchors"],
+        serde_json::from_str::<Value>(&case.anchors).unwrap()
+    );
+    assert_eq!(
+        review["terms"],
+        serde_json::from_str::<Value>(&case.terms).unwrap()
+    );
+    assert_eq!(review["network"], json!(CardanoFundingNetworkV1::mainnet()));
+    assert_eq!(review["point"], json!(custody.point));
+    assert_eq!(review["fundingLovelace"], 100);
+    assert_eq!(
+        review["changeAddress"],
+        custody
+            .wallet
+            .cardano_funding_account(&CardanoFundingNetworkV1::mainnet())
+            .unwrap()
+            .address()
+    );
+    let old = id;
+    let id = prepare(&mut custody, &case);
+    assert!(custody.review(old).is_err());
+    custody.approve(id).unwrap();
+    assert!(custody.review(id).is_err());
+    let id = prepare(&mut custody, &case);
+    custody.cancel();
+    assert!(custody.review(id).is_err());
+}
+
+#[test]
+fn rejects_fixture_pins_independently() {
+    let valid_manifest = "89".repeat(32);
+    let valid_key = "cd".repeat(32);
+    assert!(production_pins(&"ab".repeat(32), &valid_key).is_err());
+    assert!(production_pins(&valid_manifest, TEST_AUTHORITY).is_err());
+    assert!(production_pins(&valid_manifest, &TEST_AUTHORITY.to_uppercase()).is_err());
+}

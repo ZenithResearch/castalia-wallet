@@ -216,6 +216,8 @@ impl MarshCustody {
         .map_err(|_| CborError("cannot display review"))?;
         self.stage = Some(Stage::Reviewed(Review {
             id,
+            #[cfg(not(target_arch = "wasm32"))]
+            display: review.clone(),
             body: candidate.body.to_vec(),
         }));
         Ok((id, review))
