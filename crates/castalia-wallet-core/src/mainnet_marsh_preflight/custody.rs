@@ -175,7 +175,7 @@ impl MarshCustody {
                     .map_err(|_| CborError("invalid fixture destination"))?;
                 if self.point.slot < 95
                     || self.point.slot >= terms.expiry_slot
-                    || terms.expiry_slot != 100
+                    || terms.expiry_slot != 101
                     || terms.fee != 200_000
                     || terms.lovelace != 2_000_000
                     || terms.change_lovelace != 5_000_000

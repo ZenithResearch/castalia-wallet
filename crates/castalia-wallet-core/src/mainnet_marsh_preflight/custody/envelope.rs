@@ -296,7 +296,7 @@ pub(super) fn validate(
     require(
         terms.fee == 200_000
             && body.required(2)?.int()? == i128::from(terms.fee)
-            && terms.expiry_slot == 100
+            && terms.expiry_slot == 101
             && terms.valid_from_slot == 95
             && (terms.valid_from_slot..terms.expiry_slot).contains(&slot)
             && body.required(3)?.int()? == i128::from(terms.expiry_slot)

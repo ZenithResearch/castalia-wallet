@@ -151,7 +151,7 @@ fn fixture_authority_cannot_override_ledger_checks() {
             ("protectedLovelace", json!(0)),
             ("markerHex", json!("00")),
             ("scriptDataHash", json!("00")),
-            ("expirySlot", json!(101)),
+            ("expirySlot", json!(100)),
         ] {
             let mut terms: serde_json::Value = serde_json::from_str(candidate.terms).unwrap();
             terms[field] = value;
@@ -241,7 +241,7 @@ fn refuses_replay_recovery_and_invalid_consent() {
         changed.push(0);
         assert!(custody.witness(wallet, id, &changed, &point).is_err());
         assert!(custody.witness(wallet, id, candidate.body, &point).is_err());
-        custody.point.slot = 100;
+        custody.point.slot = 101;
         let fresh = custody.begin().unwrap();
         let signature = proof(&custody, fresh, &candidate);
         assert!(

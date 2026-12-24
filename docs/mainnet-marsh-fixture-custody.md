@@ -11,7 +11,7 @@ Enable the feature and set both compile-time pins for the isolated build.
 - `CASTALIA_MAINNET_MARSH_MANIFEST_SHA256` is the byte ab repeated 32 times in lowercase hex.
 - `CASTALIA_MAINNET_MARSH_EVIDENCE_PUBLIC_KEY` is `d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a`.
 
-The [public samples](../crates/castalia-wallet-core/src/mainnet_marsh_preflight/custody/fixtures.json) use the existing Wallet vector identity. Use the actual Wallet account for integration. Rebuild all signer, address, output, datum, body and input commitments for that account. The fixture point has block hash 93 repeated 32 times and slot 99.
+The [public samples](../crates/castalia-wallet-core/src/mainnet_marsh_preflight/custody/fixtures.json) use the existing Wallet vector identity. Use the actual Wallet account for integration. Rebuild all signer, address, output, datum, body and input commitments for that account. The fixture point has block hash 93 repeated 32 times and slot 99. The fixture receipt includes the transaction at slot 100, strictly before the exclusive expiry at slot 101.
 
 1. `mainnetPaymentAccount()` returns JSON with `address` and `paymentKeyHash`.
 2. `beginMainnetMarsh(blockHash, slot)` takes lowercase hex and a bigint. It returns JSON with a fresh session byte array and generation. Starting again discards a previous review.
