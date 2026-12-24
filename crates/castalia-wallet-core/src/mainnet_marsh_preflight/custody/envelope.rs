@@ -56,7 +56,7 @@ fn require(condition: bool) -> CborResult<()> {
 fn data(node: &Node, tag: u64) -> CborResult<&[Node]> {
     let (actual, fields) = node.constructor()?;
     require(actual == tag)?;
-    Ok(fields.to_vec())
+    Ok(fields)
 }
 
 fn datum(output: &Node) -> CborResult<Node> {
@@ -101,7 +101,7 @@ fn state(
     protected: u64,
 ) -> CborResult<Vec<Node>> {
     output.closed_map(&[0, 1, 2])?;
-    require(output.required(0)?.bytes() == [&[0x71][..], &MARSH].concat())?;
+    require(output.required(0)?.bytes()? == [&[0x71][..], &MARSH].concat())?;
     let [value, assets] = output.required(1)?.array()? else {
         return Err(CborError("invalid state value"));
     };
