@@ -10,8 +10,15 @@ use wasm_bindgen::prelude::*;
 
 pub(super) enum Review {
     Holder(PendingPreprodMarsh),
-    ApprovedHolder(String),
-    CreationPayment { request: String, body: String },
+    ApprovedHolder {
+        request: String,
+        mainnet_seed: Option<(String, u16)>,
+    },
+    CreationPayment {
+        request: String,
+        body: String,
+        mainnet_seed: Option<(String, u16)>,
+    },
     Contribution(String),
     Withdrawal(String),
 }
@@ -29,6 +36,31 @@ fn body_hash(hash: &str) -> Result<String, JsValue> {
 
 #[wasm_bindgen]
 impl WebWalletCustody {
+    #[cfg(feature = "mainnet-marsh-creation")]
+    #[wasm_bindgen(js_name = mainnetCreationAccount)]
+    pub fn mainnet_creation_account(&self) -> Result<String, JsValue> {
+        let network = crate::CardanoFundingNetworkV1::mainnet();
+        let account = self
+            .wallet()?
+            .cardano_funding_account(&network)
+            .map_err(js_closed)?;
+        Ok(serde_json::json!({
+            "address": account.address(), "paymentKeyHash": account.payment_key_hash(),
+            "paymentPublicKey": account.payment_public_key(), "networkMagic": network.network_magic(),
+            "shelleyGenesisHash": network.genesis_hash()
+        }).to_string())
+    }
+
+    #[cfg(feature = "mainnet-marsh-creation")]
+    #[wasm_bindgen(js_name = prepareMainnetCreation)]
+    pub fn prepare_mainnet_creation(&mut self, request: &str) -> Result<String, JsValue> {
+        self.cancel_preprod_marsh();
+        let (pending, review) = PendingPreprodMarsh::prepare_mainnet(self.wallet()?, request)
+            .map_err(JsValue::from_str)?;
+        self.preprod = Some(Review::Holder(pending));
+        Ok(review)
+    }
+
     #[wasm_bindgen(js_name = preprodPaymentAccount)]
     pub fn preprod_payment_account(&self) -> Result<String, JsValue> {
         let account = self
@@ -57,10 +89,14 @@ impl WebWalletCustody {
         let Some(Review::Holder(pending)) = self.preprod.take() else {
             return Err(JsValue::from_str("no pending Marsh review"));
         };
+        let mainnet_seed = pending.mainnet_seed();
         let proof = pending
             .approve(self.wallet()?, request_hash)
             .map_err(JsValue::from_str)?;
-        self.preprod = Some(Review::ApprovedHolder(request_hash.to_owned()));
+        self.preprod = Some(Review::ApprovedHolder {
+            request: request_hash.to_owned(),
+            mainnet_seed,
+        });
         Ok(proof)
     }
 
@@ -70,7 +106,11 @@ impl WebWalletCustody {
         request_hash: &str,
         hash: &str,
     ) -> Result<(), JsValue> {
-        let Some(Review::ApprovedHolder(request)) = self.preprod.take() else {
+        let Some(Review::ApprovedHolder {
+            request,
+            mainnet_seed,
+        }) = self.preprod.take()
+        else {
             return Err(JsValue::from_str("no approved Marsh holder review"));
         };
         if request != request_hash {
@@ -80,6 +120,7 @@ impl WebWalletCustody {
         self.preprod = Some(Review::CreationPayment {
             request,
             body: body_hash(hash)?,
+            mainnet_seed,
         });
         Ok(())
     }
@@ -95,10 +136,23 @@ impl WebWalletCustody {
             Some(Review::CreationPayment {
                 request,
                 body: reviewed,
-            }) if request == request_hash && reviewed == hash => self
-                .wallet()?
-                .preprod_payment_witness(body, &reviewed)
-                .map_err(js_closed),
+                mainnet_seed,
+            }) if request == request_hash && reviewed == hash => {
+                let wallet = self.wallet()?;
+                #[cfg(feature = "mainnet-marsh-creation")]
+                if let Some(seed) = mainnet_seed {
+                    return wallet
+                        .mainnet_creation_witness(body, &reviewed, &seed)
+                        .map_err(js_closed);
+                }
+                #[cfg(not(feature = "mainnet-marsh-creation"))]
+                if mainnet_seed.is_some() {
+                    return Err(js_closed(invalid()));
+                }
+                wallet
+                    .preprod_payment_witness(body, &reviewed)
+                    .map_err(js_closed)
+            }
             _ => Err(JsValue::from_str("no matching Marsh payment review")),
         }
     }

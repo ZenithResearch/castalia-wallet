@@ -2,7 +2,7 @@
 use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use {
-    crate::chain_accounts::cardano_payment_fixture_witness,
+    crate::chain_accounts::cardano_payment_witness,
     ed25519_dalek::{Signature, VerifyingKey},
     rand_core::{OsRng, RngCore},
     zeroize::Zeroizing,
@@ -354,7 +354,7 @@ impl ContributionCustody {
         }
         let root = Zeroizing::new(self.wallet.signing_key.to_bytes());
         let hash = body_digest_bytes(body);
-        Ok(cardano_payment_fixture_witness(&root, &hash))
+        Ok(cardano_payment_witness(&root, &hash))
     }
 }
 

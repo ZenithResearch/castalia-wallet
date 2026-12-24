@@ -11,7 +11,7 @@ pub struct Candidate<'a> {
     pub anchors: &'a str,
     pub terms: &'a str,
 }
-use crate::chain_accounts::cardano_payment_fixture_witness;
+use crate::chain_accounts::cardano_payment_witness;
 use ed25519_dalek::{Signature, VerifyingKey};
 use rand_core::{OsRng, RngCore};
 use zeroize::Zeroizing;
@@ -255,7 +255,7 @@ impl MarshCustody {
             return Err(CborError("changed body, wallet or point"));
         }
         let root = Zeroizing::new(wallet.signing_key.to_bytes());
-        Ok(cardano_payment_fixture_witness(
+        Ok(cardano_payment_witness(
             &root,
             &body_digest_bytes(body),
         ))

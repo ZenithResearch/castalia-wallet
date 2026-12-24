@@ -434,7 +434,7 @@ impl FundingFixtureSession {
             .ok_or(FixtureError("fixture session closed"))?;
         let root = Zeroizing::new(wallet.signing_key.to_bytes());
         let (public, signature) =
-            crate::chain_accounts::cardano_payment_fixture_witness(&root, &prepared.body_hash);
+            crate::chain_accounts::cardano_payment_witness(&root, &prepared.body_hash);
         Ok(FixtureWitness {
             label: "synthetic-fixture-approval-only".into(),
             transaction_body_hash: hex::encode(prepared.body_hash),
