@@ -846,8 +846,11 @@ pub mod funding_fixture;
 
 #[cfg(any(
     feature = "mainnet-marsh-preflight",
+    feature = "reviewed-custody",
     all(feature = "funding-fixtures", not(target_arch = "wasm32"))
 ))]
 mod cardano_cbor;
 #[cfg(feature = "mainnet-marsh-preflight")]
 pub mod mainnet_marsh_preflight;
+#[cfg(feature = "reviewed-custody")]
+pub mod reviewed_custody;

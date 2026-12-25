@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add opt-in reviewed custody for tagged signatures and exact Cardano payment bodies — lets a host application own its contract and deployment rules while core signs the reviewed bytes once; default and Marsh feature builds are byte-for-byte unchanged.
+
 - Compile a dormant native mainnet contribution custody flow — reuses exact preflight and one-use review semantics behind build-time trust pins and a trusted Wallet host boundary.
 
 - Emit a deterministic public fixture transaction and witness from the native custody test — supports cross-language decoding and exact body comparison.

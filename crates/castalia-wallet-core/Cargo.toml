@@ -18,6 +18,8 @@ preprod-marsh = []
 mainnet-marsh-creation = ["preprod-marsh", "mainnet-marsh-preflight"]
 mainnet-marsh-preflight = []
 mainnet-marsh-custody = ["mainnet-marsh-preflight"]
+# Generic reviewed signing for hosts that keep their own application rules.
+reviewed-custody = []
 native-hybrid-signing = []
 web-direct-join-draft = []
 web-directory-trial = ["web-direct-join-draft"]
@@ -27,6 +29,10 @@ chrome-membership-v2 = ["web-directory-trial"]
 [[test]]
 name = "native_hybrid_signing"
 required-features = ["native-hybrid-signing"]
+
+[[test]]
+name = "reviewed_custody"
+required-features = ["reviewed-custody"]
 
 [[bin]]
 name = "castalia-cardano-funding-fixture"

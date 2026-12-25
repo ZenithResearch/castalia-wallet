@@ -523,6 +523,8 @@ compile_error!("web-directory-durable and web-directory-trial are mutually exclu
 mod mainnet;
 #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
 mod preprod;
+#[cfg(feature = "reviewed-custody")]
+mod reviewed;
 
 #[wasm_bindgen]
 #[derive(Default)]
@@ -531,6 +533,8 @@ pub struct WebWalletCustody {
     preprod: Option<preprod::Review>,
     #[cfg(feature = "mainnet-marsh-custody")]
     mainnet: Option<mainnet::Session>,
+    #[cfg(feature = "reviewed-custody")]
+    reviewed: crate::reviewed_custody::ReviewedCustody,
     #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
     g3: g3::Session,
     #[cfg(all(feature = "web-direct-join-draft", target_arch = "wasm32"))]
@@ -565,6 +569,8 @@ impl WebWalletCustody {
         self.cancel_preprod_marsh();
         #[cfg(feature = "mainnet-marsh-custody")]
         self.cancel_mainnet_marsh();
+        #[cfg(feature = "reviewed-custody")]
+        self.reviewed.cancel();
         let (w, file) = create_wallet(password, time).map_err(js_closed)?;
         self.inner = Some(w);
         Ok(file.to_string())
@@ -584,6 +590,8 @@ impl WebWalletCustody {
         self.cancel_preprod_marsh();
         #[cfg(feature = "mainnet-marsh-custody")]
         self.cancel_mainnet_marsh();
+        #[cfg(feature = "reviewed-custody")]
+        self.reviewed.cancel();
         let (w, file) = restore_wallet_from_recovery_key(key, password, time).map_err(js_closed)?;
         self.inner = Some(w);
         Ok(file.to_string())
@@ -597,6 +605,8 @@ impl WebWalletCustody {
         self.cancel_preprod_marsh();
         #[cfg(feature = "mainnet-marsh-custody")]
         self.cancel_mainnet_marsh();
+        #[cfg(feature = "reviewed-custody")]
+        self.reviewed.cancel();
         let w = import_wallet(file, password).map_err(js_closed)?;
         let public = w.public_key_hex();
         self.inner = Some(w);
@@ -749,6 +759,8 @@ impl WebWalletCustody {
         self.cancel_preprod_marsh();
         #[cfg(feature = "mainnet-marsh-custody")]
         self.cancel_mainnet_marsh();
+        #[cfg(feature = "reviewed-custody")]
+        self.reviewed.cancel();
         self.inner = None;
     }
 }
