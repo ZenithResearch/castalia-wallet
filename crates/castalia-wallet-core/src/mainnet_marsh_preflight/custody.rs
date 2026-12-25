@@ -255,9 +255,6 @@ impl MarshCustody {
             return Err(CborError("changed body, wallet or point"));
         }
         let root = Zeroizing::new(wallet.signing_key.to_bytes());
-        Ok(cardano_payment_witness(
-            &root,
-            &body_digest_bytes(body),
-        ))
+        Ok(cardano_payment_witness(&root, &body_digest_bytes(body)))
     }
 }

@@ -519,10 +519,10 @@ pub(crate) mod g3;
 #[cfg(all(feature = "web-directory-durable", feature = "web-directory-trial"))]
 compile_error!("web-directory-durable and web-directory-trial are mutually exclusive");
 
-#[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
-mod preprod;
 #[cfg(feature = "mainnet-marsh-custody")]
 mod mainnet;
+#[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
+mod preprod;
 
 #[wasm_bindgen]
 #[derive(Default)]
