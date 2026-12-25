@@ -519,6 +519,8 @@ pub(crate) mod g3;
 #[cfg(all(feature = "web-directory-durable", feature = "web-directory-trial"))]
 compile_error!("web-directory-durable and web-directory-trial are mutually exclusive");
 
+#[cfg(feature = "mainnet-marsh-custody")]
+mod mainnet;
 #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
 mod preprod;
 
@@ -527,6 +529,8 @@ mod preprod;
 pub struct WebWalletCustody {
     #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
     preprod: Option<preprod::Review>,
+    #[cfg(feature = "mainnet-marsh-custody")]
+    mainnet: Option<mainnet::Session>,
     #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
     g3: g3::Session,
     #[cfg(all(feature = "web-direct-join-draft", target_arch = "wasm32"))]
@@ -559,6 +563,8 @@ impl WebWalletCustody {
         self.cancel_g3();
         #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
         self.cancel_preprod_marsh();
+        #[cfg(feature = "mainnet-marsh-custody")]
+        self.cancel_mainnet_marsh();
         let (w, file) = create_wallet(password, time).map_err(js_closed)?;
         self.inner = Some(w);
         Ok(file.to_string())
@@ -576,6 +582,8 @@ impl WebWalletCustody {
         self.cancel_g3();
         #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
         self.cancel_preprod_marsh();
+        #[cfg(feature = "mainnet-marsh-custody")]
+        self.cancel_mainnet_marsh();
         let (w, file) = restore_wallet_from_recovery_key(key, password, time).map_err(js_closed)?;
         self.inner = Some(w);
         Ok(file.to_string())
@@ -587,6 +595,8 @@ impl WebWalletCustody {
         self.cancel_g3();
         #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
         self.cancel_preprod_marsh();
+        #[cfg(feature = "mainnet-marsh-custody")]
+        self.cancel_mainnet_marsh();
         let w = import_wallet(file, password).map_err(js_closed)?;
         let public = w.public_key_hex();
         self.inner = Some(w);
@@ -737,6 +747,8 @@ impl WebWalletCustody {
         self.cancel_g3();
         #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
         self.cancel_preprod_marsh();
+        #[cfg(feature = "mainnet-marsh-custody")]
+        self.cancel_mainnet_marsh();
         self.inner = None;
     }
 }

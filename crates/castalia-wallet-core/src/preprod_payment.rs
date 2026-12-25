@@ -40,16 +40,7 @@ impl OpenedWallet {
         body: &[u8],
         expected_hash: &str,
     ) -> Result<String> {
-        if body.is_empty() || body.len() > 16_384 {
-            return Err(crate::CustodyError::InvalidWalletFile);
-        }
-        let mut body_hash = [0_u8; 32];
-        let mut hasher = Blake2bVar::new(body_hash.len()).map_err(closed)?;
-        blake2::digest::Update::update(&mut hasher, body);
-        hasher.finalize_variable(&mut body_hash).map_err(closed)?;
-        if hex::encode(body_hash) != expected_hash {
-            return Err(crate::CustodyError::InvalidWalletFile);
-        }
+        let body_hash = checked_body_hash(body, expected_hash)?;
         let key = self.preprod_payment_key();
         let signature = key.sign(&body_hash);
         Ok(serde_json::json!({
@@ -59,6 +50,42 @@ impl OpenedWallet {
         .to_string())
     }
 
+    #[cfg(all(feature = "mainnet-marsh-creation", any(test, target_arch = "wasm32")))]
+    pub(crate) fn mainnet_creation_witness(
+        &self,
+        body: &[u8],
+        expected_hash: &str,
+        seed: &(String, u16),
+    ) -> Result<String> {
+        let hash = checked_body_hash(body, expected_hash)?;
+        let account = self.cardano_funding_account(&crate::CardanoFundingNetworkV1::mainnet())?;
+        crate::mainnet_marsh_preflight::check_creation_body(body, account.payment_key_hash(), seed)
+            .map_err(|_| crate::CustodyError::InvalidWalletFile)?;
+        let root = Zeroizing::new(self.signing_key.to_bytes());
+        let (public, signature) = crate::chain_accounts::cardano_payment_witness(&root, &hash);
+        Ok(
+            serde_json::json!({"publicKey":hex::encode(public),"signature":hex::encode(signature)})
+                .to_string(),
+        )
+    }
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+fn checked_body_hash(body: &[u8], expected_hash: &str) -> Result<[u8; 32]> {
+    if body.is_empty() || body.len() > 16_384 {
+        return Err(crate::CustodyError::InvalidWalletFile);
+    }
+    let mut body_hash = [0_u8; 32];
+    let mut hasher = Blake2bVar::new(body_hash.len()).map_err(closed)?;
+    blake2::digest::Update::update(&mut hasher, body);
+    hasher.finalize_variable(&mut body_hash).map_err(closed)?;
+    if hex::encode(body_hash) != expected_hash {
+        return Err(crate::CustodyError::InvalidWalletFile);
+    }
+    Ok(body_hash)
+}
+
+impl OpenedWallet {
     /// Derive a dedicated pilot key inside custody without changing the mainnet
     /// descriptor, membership key, or recovery file format.
     pub fn preprod_payment_account(&self) -> Result<PreprodPaymentAccount> {

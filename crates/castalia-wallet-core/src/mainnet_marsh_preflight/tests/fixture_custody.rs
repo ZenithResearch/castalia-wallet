@@ -3,7 +3,7 @@ use crate::mainnet_marsh_preflight::tests::{KEY, fixture, vector_wallet};
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 
-const TEST_ROOT: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+use super::TEST_ROOT;
 const TEST_AUTHORITY: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
 
 fn fixture_custody() -> ContributionCustody {
@@ -236,4 +236,145 @@ fn unprovisioned_native_build_and_changed_current_point_fail_closed() {
     };
     assert!(custody.witness(review, &case.body, &changed).is_err());
     assert!(custody.fixture_witness(review, &case.body).is_err());
+}
+
+#[test]
+fn trusted_review_displays_only_authenticated_terms_and_exact_funding() {
+    let mut custody = fixture_custody();
+    let case = Case::new();
+    let challenge = custody.begin().unwrap();
+    let forged = Signature::from_bytes(&[0; 64]);
+    assert!(
+        custody
+            .prepare(challenge, case.candidate(), &forged)
+            .is_err()
+    );
+    let id = prepare(&mut custody, &case);
+    let review: Value = serde_json::from_str(custody.review(id).unwrap()).unwrap();
+    assert_eq!(
+        review["schema"],
+        "castalia.mainnet-marsh-contribution-review.v1"
+    );
+    assert_eq!(review["reviewId"], hex::encode(id.evidence_sha256));
+    assert_eq!(
+        review["anchors"],
+        serde_json::from_str::<Value>(&case.anchors).unwrap()
+    );
+    assert_eq!(
+        review["terms"],
+        serde_json::from_str::<Value>(&case.terms).unwrap()
+    );
+    assert_eq!(review["network"], json!(CardanoFundingNetworkV1::mainnet()));
+    assert_eq!(review["point"], json!(custody.point));
+    assert_eq!(review["fundingLovelace"], 100);
+    assert_eq!(
+        review["changeAddress"],
+        custody
+            .wallet
+            .cardano_funding_account(&CardanoFundingNetworkV1::mainnet())
+            .unwrap()
+            .address()
+    );
+    let old = id;
+    let id = prepare(&mut custody, &case);
+    assert!(custody.review(old).is_err());
+    custody.approve(id).unwrap();
+    assert!(custody.review(id).is_err());
+    let id = prepare(&mut custody, &case);
+    custody.cancel();
+    assert!(custody.review(id).is_err());
+}
+
+#[test]
+fn rejects_fixture_pins_independently() {
+    let valid_manifest = "89".repeat(32);
+    let valid_key = "cd".repeat(32);
+    assert!(production_pins(&"ab".repeat(32), &valid_key).is_err());
+    assert!(production_pins(&valid_manifest, TEST_AUTHORITY).is_err());
+    assert!(production_pins(&valid_manifest, &TEST_AUTHORITY.to_uppercase()).is_err());
+}
+
+#[test]
+fn host_binds_explicit_consent_and_independent_point_to_the_signed_envelope() {
+    let case = Case::new();
+    let unsigned = [&[0x84][..], &case.body, &[0xa0, 0xf5, 0xf6]].concat();
+    let mut custody = fixture_custody();
+    let id = prepare(&mut custody, &case);
+    let consent = custody.review(id).unwrap().to_owned();
+    let point = custody.point.clone();
+    let signed = custody
+        .complete_host_review(id, Some(&consent), &unsigned, || Ok(point.clone()))
+        .unwrap();
+    assert_eq!(signed.len(), unsigned.len() + 106);
+    assert_eq!(
+        &signed[..case.body.len() + 1],
+        &unsigned[..case.body.len() + 1]
+    );
+    let envelope = cardano_cbor::parse(&signed).unwrap();
+    let [body, witnesses, valid, auxiliary] = envelope.array().unwrap() else {
+        panic!("unexpected envelope")
+    };
+    assert_eq!(&signed[body.start..body.end], &case.body);
+    assert_eq!(valid.value, cardano_cbor::Value::Bool(true));
+    assert_eq!(auxiliary.value, cardano_cbor::Value::Null);
+    let set = witnesses.required(0).unwrap();
+    assert_eq!(&signed[set.start..set.start + 4], &[0xd9, 0x01, 0x02, 0x81]);
+    let [witness] = set.set().unwrap() else {
+        panic!("expected one witness")
+    };
+    let [key, signature] = witness.array().unwrap() else {
+        panic!("invalid witness")
+    };
+    let key: [u8; 32] = key.bytes().unwrap().try_into().unwrap();
+    let signature: [u8; 64] = signature.bytes().unwrap().try_into().unwrap();
+    VerifyingKey::from_bytes(&key)
+        .unwrap()
+        .verify_strict(
+            &body_digest_bytes(&case.body),
+            &Signature::from_bytes(&signature),
+        )
+        .unwrap();
+    assert!(
+        custody
+            .complete_host_review(id, Some(&consent), &unsigned, || Ok(point))
+            .is_err()
+    );
+}
+
+#[test]
+fn host_consumes_denial_changed_review_envelope_and_stale_inputs() {
+    let case = Case::new();
+    let unsigned = [&[0x84][..], &case.body, &[0xa0, 0xf5, 0xf6]].concat();
+    let mut custody = fixture_custody();
+    let point = custody.point.clone();
+    for failure in 0..5 {
+        let id = prepare(&mut custody, &case);
+        let consent = custody.review(id).unwrap().to_owned();
+        let mut proposed = consent.clone();
+        let mut candidate = unsigned.clone();
+        if failure == 1 {
+            proposed.push(' ');
+        }
+        if failure == 2 {
+            *candidate.last_mut().unwrap() = 0xf5;
+        }
+        let response = (failure != 0).then_some(proposed.as_str());
+        let result = custody.complete_host_review(id, response, &candidate, || {
+            if failure == 3 {
+                return Err(CborError("source no longer unspent"));
+            }
+            let mut current = point.clone();
+            if failure == 4 {
+                current.slot += 1;
+            }
+            Ok(current)
+        });
+        assert!(result.is_err(), "case {failure}");
+        assert!(custody.review(id).is_err());
+        assert!(
+            custody
+                .complete_host_review(id, Some(&consent), &unsigned, || Ok(point.clone()))
+                .is_err()
+        );
+    }
 }

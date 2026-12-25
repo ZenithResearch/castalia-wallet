@@ -62,7 +62,16 @@ pub(crate) fn deployment(d: &Value) -> Result<Vec<u8>> {
     exact(n, &["family", "id", "genesisKind", "genesisDigest"])?;
     exact(&n["id"], &["kind", "magic"])?;
     eq(&n["family"], "Cardano")?;
-    eq(&n["id"]["kind"], "testnet")?;
+    if n["id"]["kind"] == "mainnet" && cfg!(feature = "mainnet-marsh-creation") {
+        if n["id"]["magic"] != 764824073
+            || n["genesisDigest"]
+                != "1a3be38bcbb7911969283716ad7aa550250226b76a61fc51cc9a9a35d9276d81"
+        {
+            return Err("invalid mainnet deployment");
+        }
+    } else {
+        eq(&n["id"]["kind"], "testnet")?;
+    }
     eq(&n["genesisKind"], "shelley-genesis-raw-json-blake2b256")?;
     let mut b = vec![1];
     b.extend(u32le(&n["id"]["magic"])?);

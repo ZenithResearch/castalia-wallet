@@ -245,12 +245,16 @@ mod tests {
     }
 }
 
-/// Crate-private and opt-in: only the fresh fixture session may request this witness.
+/// Crate-private signing for a reviewed Cardano payment body.
 #[cfg(all(
     any(feature = "funding-fixtures", feature = "mainnet-marsh-preflight"),
-    not(target_arch = "wasm32")
+    any(
+        not(target_arch = "wasm32"),
+        feature = "mainnet-marsh-custody",
+        feature = "mainnet-marsh-creation"
+    )
 ))]
-pub(crate) fn cardano_payment_fixture_witness(
+pub(crate) fn cardano_payment_witness(
     root: &[u8; 32],
     body_hash: &[u8; 32],
 ) -> ([u8; 32], [u8; 64]) {

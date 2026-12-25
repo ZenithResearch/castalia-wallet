@@ -1,16 +1,27 @@
 //! Native-only mainnet contribution custody. Build pins and a trusted Wallet host are required.
 use super::*;
-use crate::chain_accounts::cardano_payment_fixture_witness;
-use ed25519_dalek::{Signature, VerifyingKey};
-use rand_core::{OsRng, RngCore};
-use zeroize::Zeroizing;
+#[cfg(not(target_arch = "wasm32"))]
+use {
+    crate::chain_accounts::cardano_payment_witness,
+    ed25519_dalek::{Signature, VerifyingKey},
+    rand_core::{OsRng, RngCore},
+    zeroize::Zeroizing,
+};
 
+#[cfg(all(
+    test,
+    any(feature = "funding-fixtures", feature = "mainnet-marsh-custody")
+))]
+pub(super) const TEST_ROOT: &str =
+    "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+
+#[cfg(not(target_arch = "wasm32"))]
 const DOMAIN: &[u8] = b"castalia/mainnet-marsh-contribution-evidence/v1\0";
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 pub struct Challenge {
-    session: [u8; 32],
-    generation: u32,
+    pub(super) session: [u8; 32],
+    pub(super) generation: u32,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -20,7 +31,7 @@ pub struct Point {
 }
 
 #[derive(Serialize)]
-struct Evidence<'a> {
+pub(super) struct Evidence<'a> {
     network: CardanoFundingNetworkV1,
     point: &'a Point,
     manifest_sha256: &'a str,
@@ -31,17 +42,19 @@ struct Evidence<'a> {
     source_hash: String,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn signature_bytes(evidence: &Evidence<'_>) -> Vec<u8> {
     let mut bytes = DOMAIN.to_vec();
     bytes.extend(serde_jcs::to_vec(evidence).expect("fixed contribution evidence"));
     bytes
 }
 
-fn sha256(bytes: &[u8]) -> [u8; 32] {
+pub(super) fn sha256(bytes: &[u8]) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     Sha256::digest(bytes).into()
 }
 
+#[derive(Clone, Copy)]
 pub struct Candidate<'a> {
     pub body: &'a [u8],
     pub source: &'a [u8],
@@ -50,7 +63,7 @@ pub struct Candidate<'a> {
 }
 
 impl Candidate<'_> {
-    fn evidence<'a>(
+    pub(super) fn evidence<'a>(
         &self,
         request: Challenge,
         point: &'a Point,
@@ -71,21 +84,24 @@ impl Candidate<'_> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReviewId {
-    request: Challenge,
-    evidence_sha256: [u8; 32],
+    pub(super) request: Challenge,
+    pub(super) evidence_sha256: [u8; 32],
 }
 
-struct Review {
-    id: ReviewId,
-    body: Vec<u8>,
+pub(super) struct Review {
+    pub(super) id: ReviewId,
+    pub(super) body: Vec<u8>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) display: String,
 }
 
-enum Stage {
+pub(super) enum Stage {
     Challenged(Challenge),
     Reviewed(Review),
     Approved(Review),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct ContributionCustody {
     session: [u8; 32],
     generation: u32,
@@ -96,23 +112,36 @@ pub struct ContributionCustody {
     stage: Option<Stage>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn production_pins(manifest: &str, key: &str) -> CborResult<VerifyingKey> {
+    if !lowercase_hex(manifest, 32)
+        || manifest == "ab".repeat(32)
+        || key.eq_ignore_ascii_case(
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+        )
+    {
+        return Err(CborError(
+            "unprovisioned or fixture-only contribution authority",
+        ));
+    }
+    hex::decode(key)
+        .ok()
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        .and_then(|bytes| VerifyingKey::from_bytes(&bytes).ok())
+        .filter(|key| !key.is_weak())
+        .ok_or(CborError(
+            "mainnet contribution authority is not provisioned",
+        ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl ContributionCustody {
     /// Open inside a trusted native Wallet host. The point must be selected and
     /// refreshed from its independently qualified mainnet ledger source.
     pub fn open(wallet: OpenedWallet, point: Point) -> CborResult<Self> {
-        let manifest = option_env!("CASTALIA_MAINNET_MARSH_MANIFEST_SHA256")
-            .filter(|value| lowercase_hex(value, 32))
-            .ok_or(CborError(
-                "mainnet contribution authority is not provisioned",
-            ))?;
-        let authority = option_env!("CASTALIA_MAINNET_MARSH_EVIDENCE_PUBLIC_KEY")
-            .and_then(|value| hex::decode(value).ok())
-            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-            .and_then(|key| VerifyingKey::from_bytes(&key).ok())
-            .filter(|key| !key.is_weak())
-            .ok_or(CborError(
-                "mainnet contribution authority is not provisioned",
-            ))?;
+        let manifest = option_env!("CASTALIA_MAINNET_MARSH_MANIFEST_SHA256").unwrap_or_default();
+        let key = option_env!("CASTALIA_MAINNET_MARSH_EVIDENCE_PUBLIC_KEY").unwrap_or_default();
+        let authority = production_pins(manifest, key)?;
         Self::new(wallet, point, manifest.into(), authority)
     }
 
@@ -210,11 +239,93 @@ impl ContributionCustody {
             request,
             evidence_sha256: sha256(&bytes),
         };
+        let network = CardanoFundingNetworkV1::mainnet();
+        let account = self
+            .wallet
+            .cardano_funding_account(&network)
+            .map_err(|_| CborError("could not derive change address"))?;
+        let funding = terms
+            .lovelace
+            .checked_add(terms.change_lovelace)
+            .and_then(|total| total.checked_add(terms.fee))
+            .ok_or(CborError("contribution amount overflow"))?;
+        let display = serde_jcs::to_string(&serde_json::json!({
+            "schema": "castalia.mainnet-marsh-contribution-review.v1",
+            "network": network,
+            "point": self.point,
+            "anchors": anchors,
+            "terms": terms,
+            "reviewId": hex::encode(id.evidence_sha256),
+            "changeAddress": account.address(),
+            "fundingLovelace": funding
+        }))
+        .map_err(|_| CborError("could not display contribution review"))?;
         self.stage = Some(Stage::Reviewed(Review {
             id,
+            display,
             body: candidate.body.to_vec(),
         }));
         Ok(id)
+    }
+
+    /// Canonical display data is available only for the currently authenticated review.
+    pub fn review(&self, id: ReviewId) -> CborResult<&str> {
+        match &self.stage {
+            Some(Stage::Reviewed(review)) if review.id == id => Ok(&review.display),
+            _ => Err(CborError("contribution review is unavailable")),
+        }
+    }
+
+    /// Trusted native host only. The UI must return the exact displayed review
+    /// on explicit approval. The independent recheck verifies deployment,
+    /// unspent source and tip immediately before the one-use witness.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "private adapter awaiting the trusted native UI")
+    )]
+    pub(crate) fn complete_host_review(
+        &mut self,
+        id: ReviewId,
+        consent: Option<&str>,
+        unsigned: &[u8],
+        recheck: impl FnOnce() -> CborResult<Point>,
+    ) -> CborResult<Vec<u8>> {
+        let Some(Stage::Reviewed(review)) = self.stage.as_ref() else {
+            self.cancel();
+            return Err(CborError("no native contribution review"));
+        };
+        if review.id != id
+            || consent != Some(review.display.as_str())
+            || unsigned.len() != review.body.len() + 4
+            || unsigned[0] != 0x84
+            || unsigned[1..1 + review.body.len()] != review.body
+            || unsigned[1 + review.body.len()..] != [0xa0, 0xf5, 0xf6]
+        {
+            self.cancel();
+            return Err(CborError(
+                "contribution consent or unsigned transaction changed",
+            ));
+        }
+        let body = &unsigned[1..1 + review.body.len()];
+        let point = match recheck() {
+            Ok(point) => point,
+            Err(error) => {
+                self.cancel();
+                return Err(error);
+            }
+        };
+        self.approve(id)?;
+        let (key, signature) = self.witness(id, body, &point)?;
+        // CML encodes the singleton vkey set with tag 258. Preserve the body bytes.
+        let mut signed = Vec::with_capacity(unsigned.len() + 106);
+        signed.push(0x84);
+        signed.extend_from_slice(body);
+        signed.extend_from_slice(&[0xa1, 0x00, 0xd9, 0x01, 0x02, 0x81, 0x82, 0x58, 0x20]);
+        signed.extend_from_slice(&key);
+        signed.extend_from_slice(&[0x58, 0x40]);
+        signed.extend_from_slice(&signature);
+        signed.extend_from_slice(&[0xf5, 0xf6]);
+        Ok(signed)
     }
 
     /// Called by the trusted native Wallet consent controller after displaying the reviewed terms.
@@ -243,10 +354,10 @@ impl ContributionCustody {
         }
         let root = Zeroizing::new(self.wallet.signing_key.to_bytes());
         let hash = body_digest_bytes(body);
-        Ok(cardano_payment_fixture_witness(&root, &hash))
+        Ok(cardano_payment_witness(&root, &hash))
     }
 }
 
-#[cfg(all(test, feature = "funding-fixtures"))]
+#[cfg(all(test, feature = "funding-fixtures", not(target_arch = "wasm32")))]
 #[path = "tests/fixture_custody.rs"]
 mod tests;

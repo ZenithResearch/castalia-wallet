@@ -101,6 +101,47 @@ fn mainnet_output(node: &Node) -> CborResult<()> {
     }
 }
 
+#[cfg(all(feature = "mainnet-marsh-creation", any(test, target_arch = "wasm32")))]
+pub(crate) fn check_creation_body(
+    body: &[u8],
+    payment_key_hash: &str,
+    seed: &(String, u16),
+) -> CborResult<()> {
+    let node = cardano_cbor::parse(body)?;
+    node.closed_map(&[0, 1, 2, 3, 9, 11, 13, 14, 15, 16, 17, 18])?;
+    let signers = node.required(14)?.set()?;
+    let outputs = node.required(1)?.array()?;
+    if node.required(15)?.int()? != 1
+        || signers.len() != 1
+        || hex::encode(signers[0].bytes()?) != payment_key_hash
+        || outputs.len() != 2
+        || refs(Some(node.required(0)?))?
+            != BTreeSet::from([Input {
+                tx_hash: seed.0.clone(),
+                output_index: seed.1,
+            }])
+        || refs(Some(node.required(13)?))?.len() != 1
+        || refs(Some(node.required(18)?))?.len() != 1
+        || node.required(2)?.int()? <= 0
+        || node.required(2)?.int()? >= 3_000_000
+        || node.required(17)?.int()? != 5_000_000
+    {
+        return Err(CborError("unexpected mainnet creation body"));
+    }
+    node.required(9)?;
+    node.required(11)?;
+    node.required(3)?;
+    mainnet_output(&outputs[0])?;
+    let expected = format!("61{payment_key_hash}");
+    if outputs[0].required(0)?.bytes()?.first() != Some(&0x71)
+        || hex::encode(plain_ada(&outputs[1])?.0) != expected
+        || hex::encode(plain_ada(node.required(16)?)?.0) != expected
+    {
+        return Err(CborError("unexpected mainnet creation outputs"));
+    }
+    Ok(())
+}
+
 fn inspect(body: &[u8], raw: &str, payment_key_hash: &str) -> CborResult<String> {
     if body.len() > MAX_BYTES || raw.len() > MAX_BYTES {
         return Err(CborError("mainnet preflight size limit"));
@@ -172,7 +213,7 @@ impl OpenedWallet {
 
 // The narrow ADA contribution builder uses one source and exactly one gift
 // and change output, mirroring the established donation envelope.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ContributionTerms {
     destination_address: String,
@@ -407,5 +448,7 @@ mod tests {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "mainnet-marsh-custody"))]
 pub mod contribution_custody;
+#[cfg(feature = "mainnet-marsh-custody")]
+pub mod custody;

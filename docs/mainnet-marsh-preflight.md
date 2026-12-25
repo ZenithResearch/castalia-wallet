@@ -92,7 +92,17 @@ build refuses to open custody. The native host must keep this API away from
 web callers, own approval in its trusted Wallet UI, and independently resolve
 the current point before witness issuance. Point changes consume the prior
 approval and require a fresh review. No contribution reference input is
-required. The WASM ABI continues to expose only preflight.
+required. The native host must not expose this workflow through the browser. The default
+WASM build omits custody. A separately pinned fixture build uses synthetic
+inputs and test authority only.
+
+The private native completion adapter uses the exact review returned after
+proof verification. A cancelled review or changed response consumes the attempt.
+The adapter checks the complete unsigned transaction, calls the host to verify
+the deployment, source and point again, then consumes approval in one witness.
+The host must reject stale or spent inputs during that check. The adapter
+returns the signed CBOR bytes to the trusted host for independent verification.
+No installed UI or browser transport invokes the adapter.
 
 Production still requires operator-selected pins, authenticated fresh point
 and source evidence, and an installed native host integrating the Wallet UI

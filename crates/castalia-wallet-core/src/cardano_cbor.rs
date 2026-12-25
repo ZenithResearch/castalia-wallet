@@ -10,9 +10,9 @@ pub type CborResult<T> = std::result::Result<T, CborError>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Node {
-    #[cfg(feature = "funding-fixtures")]
+    #[cfg(any(feature = "funding-fixtures", feature = "mainnet-marsh-custody"))]
     pub start: usize,
-    #[cfg(feature = "funding-fixtures")]
+    #[cfg(any(feature = "funding-fixtures", feature = "mainnet-marsh-custody"))]
     pub end: usize,
     pub value: Value,
 }
@@ -86,7 +86,7 @@ impl Node {
         }
         Ok(())
     }
-    #[cfg(feature = "funding-fixtures")]
+    #[cfg(any(feature = "funding-fixtures", feature = "mainnet-marsh-custody"))]
     pub fn constructor(&self) -> CborResult<(u64, &[Node])> {
         match &self.value {
             Value::Tag(tag, n) if (121..=127).contains(tag) => Ok((tag - 121, n.array()?)),
@@ -147,7 +147,7 @@ impl Parser<'_> {
             return Err(CborError("CBOR structural limit"));
         }
         self.nodes += 1;
-        #[cfg(feature = "funding-fixtures")]
+        #[cfg(any(feature = "funding-fixtures", feature = "mainnet-marsh-custody"))]
         let start = self.pos;
         let b = self.byte()?;
         let major = b >> 5;
@@ -241,9 +241,9 @@ impl Parser<'_> {
             _ => return Err(CborError("unsupported CBOR type")),
         };
         Ok(Node {
-            #[cfg(feature = "funding-fixtures")]
+            #[cfg(any(feature = "funding-fixtures", feature = "mainnet-marsh-custody"))]
             start,
-            #[cfg(feature = "funding-fixtures")]
+            #[cfg(any(feature = "funding-fixtures", feature = "mainnet-marsh-custody"))]
             end: self.pos,
             value,
         })
