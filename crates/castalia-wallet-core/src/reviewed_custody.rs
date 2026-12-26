@@ -28,8 +28,9 @@ const MAX_REFERENCES: usize = 64;
 /// updates, votes, proposals and treasury fields are refused.
 const BODY_FIELDS: &[i128] = &[0, 1, 2, 3, 7, 8, 9, 11, 13, 14, 15, 16, 17, 18];
 
-/// Domains this crate uses for its own signatures, identifiers and keys.
-/// A caller can never obtain a signature under one of them.
+/// Domains this crate uses for its own signatures, identifiers and keys, and
+/// four retired ones kept so they can never be reused. A caller can never
+/// obtain a signature under one of them.
 const RESERVED_TAGS: &[&str] = &[
     "castalia/access-request-approval/v1",
     "castalia/cardano-fixture-admission/v1",
@@ -43,11 +44,13 @@ const RESERVED_TAGS: &[&str] = &[
     "castalia/chain-account/evm/v1",
     "castalia/chain-account/solana/v1",
     "castalia/chain-key-id/v1",
+    "castalia/community-id/v1",
     "castalia/files-folder-backup/wrapping/v1",
     "castalia/files-key-wrap/v1",
     "castalia/member-application/v1",
     "castalia/read-access-approval/v1",
     "castalia/recovery-key/v1",
+    "castalia/scoped-membership-credential/v4",
     "castalia/scoped-membership-id/v4",
     "castalia/scoped-membership-join/v4",
     "castalia/signed-selected-claims/v1",

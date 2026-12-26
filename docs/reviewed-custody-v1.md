@@ -42,8 +42,25 @@ A tag has at least three `/`-separated segments of lowercase letters, digits
 and inner hyphens, ends in `vN`, and is 8 to 64 bytes long.
 
 Core refuses every tag it uses for its own signatures, identifiers and keys,
-and any tag that extends one of them. A test reads every string in the crate
-source and fails if a new core domain is left signable.
+and any tag that extends one of them. Four tags of a test fixture that has
+left core stay refused too, because signatures under them exist.
+
+A test keeps its own list of core's domains, apart from the list core
+enforces. It reads all of core's source text, so it finds a domain in a plain
+string, a byte string, a format string such as `"…/v1\0{}"` or a comment. It
+fails if the source holds a domain the test does not list, and if any listed
+or retired domain is not refused as reserved.
+
+The test cannot see a domain that is built at run time or by a macro from
+pieces, written as numbers or escapes, read from a data file, or defined in a
+dependency. It fails if core's source uses `include!`, `#[path]` or
+`concat!`, which bring in or build text it does not read. A change that adds
+a signature domain in one of those ways must extend the test.
+
+Reserving a domain keeps the Member Key from signing under it through review.
+It is not what makes a credential trustworthy: core verifies a membership
+credential against the trusted issuer's public key, so a member's own
+signature does not carry issuer authority.
 
 The review is canonical JSON with `schema`
 (`castalia.tagged-signature-review.v1`), `tag`, `memberKey`, `messageBytes`

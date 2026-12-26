@@ -239,18 +239,61 @@ fn a_stale_changed_or_foreign_approval_signs_nothing() {
     assert!(custody.approve_tagged_signature(&wallet, &review).is_err());
 }
 
+/// A well-formed message under `tag` that is never 32 bytes long, whatever
+/// the tag's length, so the tag alone decides whether review accepts it.
+fn probe(tag: &str) -> Vec<u8> {
+    let message = tagged(tag, &[0x61; 32]);
+    assert!(message.len() > 32);
+    message
+}
+
+fn review_probe(wallet: &OpenedWallet, tag: &str) -> Result<String, &'static str> {
+    ReviewedCustody::default().review_tagged_signature(wallet, tag, &probe(tag))
+}
+
+/// Core's own domains that still appear in its source, kept here apart from
+/// core's reservation list. The scan below must find exactly these.
+const CORE_DOMAINS: &[&str] = &[
+    "castalia/access-request-approval/v1",
+    "castalia/castaway-local-section/v1",
+    "castalia/castaway-wallet/wrapping/v1",
+    "castalia/chain-account-id/v1",
+    "castalia/chain-account/cardano-payment/v1",
+    "castalia/chain-account/evm/v1",
+    "castalia/chain-account/solana/v1",
+    "castalia/chain-key-id/v1",
+    "castalia/community-id/v1",
+    "castalia/files-folder-backup/wrapping/v1",
+    "castalia/files-key-wrap/v1",
+    "castalia/member-application/v1",
+    "castalia/read-access-approval/v1",
+    "castalia/recovery-key/v1",
+    "castalia/scoped-membership-credential/v4",
+    "castalia/scoped-membership-id/v4",
+    "castalia/scoped-membership-join/v4",
+    "castalia/signed-selected-claims/v1",
+    "castalia/wallet-local-state/v1",
+    "castalia/wallet-membership-enrollment/v2",
+    "castalia/zenith-membership-credential/v3",
+    "castalia/zenith-membership-id/v3",
+    "castalia/zenith-membership-join/v3",
+    "zenith/resource-owner-approval/v1",
+];
+
+/// Domains of the synthetic fixture that left core. Signatures under them
+/// exist, so they stay reserved. No source uses them any more, so only this
+/// list keeps them protected.
+const RETIRED_DOMAINS: &[&str] = &[
+    "castalia/cardano-fixture-admission/v1",
+    "castalia/cardano-fixture-admission/v2",
+    "castalia/cardano-fixture-context/v1",
+    "castalia/cardano-fixture-profile/v1",
+];
+
 #[test]
-fn refuses_malformed_reserved_and_untagged_messages() {
+fn refuses_malformed_extended_and_untagged_messages() {
     let wallet = fixture_wallet();
     let mut custody = ReviewedCustody::default();
-    let mut refuse = |tag: &str, message: &[u8]| {
-        assert!(
-            custody
-                .review_tagged_signature(&wallet, tag, message)
-                .is_err(),
-            "{tag}"
-        );
-    };
     for tag in [
         "",
         "a/b/v1",
@@ -270,33 +313,37 @@ fn refuses_malformed_reserved_and_untagged_messages() {
         "example/reviewed-signature/v1\0",
         &format!("example/{}/v1", "a".repeat(64)),
     ] {
-        refuse(tag, &tagged(tag, b"x"));
+        assert_eq!(
+            review_probe(&wallet, tag),
+            Err("invalid signature tag"),
+            "{tag}"
+        );
     }
-    for tag in [
-        "castalia/recovery-key/v1",
-        "castalia/zenith-membership-join/v3",
-        "castalia/scoped-membership-join/v4",
-        "castalia/signed-selected-claims/v1",
-        "zenith/resource-owner-approval/v1",
-    ] {
-        refuse(tag, &tagged(tag, b"x"));
-    }
+    // A tag that extends a reserved one is refused as well.
     for tag in [
         "castalia/recovery-key/v10",
         "castalia/recovery-key/v1/extended/v1",
         "castalia/chain-account/evm/v1-next/v1",
     ] {
-        refuse(tag, &tagged(tag, b"x"));
+        assert_eq!(
+            review_probe(&wallet, tag),
+            Err("reserved signature tag"),
+            "{tag}"
+        );
     }
-    // Exactly 32 bytes could pass for a raw digest signed elsewhere.
-    assert_eq!(tagged(TAG, b"xx").len(), 32);
-    refuse(TAG, &tagged(TAG, b"xx"));
-    refuse(TAG, b"");
-    refuse(TAG, TAG.as_bytes());
-    refuse(TAG, &tagged(TAG, b""));
-    refuse(TAG, &[TAG.as_bytes(), b"x"].concat());
-    refuse(TAG, &tagged("example/another-signature/v1", b"x"));
-    refuse(TAG, &tagged(TAG, &[0x61; 4096]));
+    for message in [
+        &b""[..],
+        TAG.as_bytes(),
+        &tagged(TAG, b""),
+        &[TAG.as_bytes(), b"x"].concat(),
+        &tagged("example/another-signature/v1", b"x"),
+        &tagged(TAG, &[0x61; 4096]),
+    ] {
+        assert_eq!(
+            custody.review_tagged_signature(&wallet, TAG, message),
+            Err("message does not carry its tag")
+        );
+    }
     for rest in [&b"x"[..], b"xxx", &[0x61; 4096 - 30]] {
         let review = custody
             .review_tagged_signature(&wallet, TAG, &tagged(TAG, rest))
@@ -305,11 +352,115 @@ fn refuses_malformed_reserved_and_untagged_messages() {
     }
 }
 
-/// Every domain string in this crate must be refused. Core holds no
-/// application domains, so nothing found in its source may be signable.
+/// Other custody paths sign raw 32-byte digests with the member key, so no
+/// tagged message may be exactly that long, under any tag.
+#[test]
+fn a_message_of_exactly_32_bytes_is_refused_under_any_tag() {
+    let wallet = fixture_wallet();
+    let mut custody = ReviewedCustody::default();
+    let mut refused = 0;
+    for tag in [
+        "a/b-c/v1",
+        "example/a/v1",
+        TAG,
+        "example/reviewed-signatures/v1",
+    ] {
+        for length in [31_usize, 32, 33] {
+            let Some(rest) = length.checked_sub(tag.len() + 1).filter(|&rest| rest > 0) else {
+                continue;
+            };
+            let message = tagged(tag, &vec![0x61; rest]);
+            assert_eq!(message.len(), length);
+            let review = custody.review_tagged_signature(&wallet, tag, &message);
+            if length == 32 {
+                assert_eq!(review, Err("message does not carry its tag"), "{tag}");
+                refused += 1;
+            } else {
+                let signature = custody
+                    .approve_tagged_signature(&wallet, &review.unwrap())
+                    .unwrap();
+                assert!(verify(&wallet.public_key_hex(), &message, &signature));
+            }
+        }
+    }
+    assert_eq!(refused, 4);
+}
+
+/// Direct cases, one per domain. Each must be refused because it is
+/// reserved, and for no other reason.
+#[test]
+fn named_core_and_retired_domains_are_reserved() {
+    let wallet = fixture_wallet();
+    for tag in [
+        "castalia/community-id/v1",
+        "castalia/scoped-membership-credential/v4",
+        "castalia/cardano-fixture-admission/v1",
+        "castalia/cardano-fixture-admission/v2",
+        "castalia/cardano-fixture-context/v1",
+        "castalia/cardano-fixture-profile/v1",
+        "castalia/member-application/v1",
+        "castalia/wallet-local-state/v1",
+    ] {
+        assert_eq!(
+            review_probe(&wallet, tag),
+            Err("reserved signature tag"),
+            "{tag}"
+        );
+        let extended = format!("{tag}/next/v1");
+        assert_eq!(
+            review_probe(&wallet, &extended),
+            Err("reserved signature tag"),
+            "{extended}"
+        );
+    }
+    // The same probe signs under application tags, including one as long as
+    // the two 30-byte domains above.
+    let mut custody = ReviewedCustody::default();
+    for tag in [
+        TAG,
+        "example/reviewed-signatures/v1",
+        "castalia-app/review/v1",
+    ] {
+        let review = custody
+            .review_tagged_signature(&wallet, tag, &probe(tag))
+            .unwrap();
+        let signature = custody.approve_tagged_signature(&wallet, &review).unwrap();
+        assert!(verify(&wallet.public_key_hex(), &probe(tag), &signature));
+    }
+    assert_eq!("example/reviewed-signatures/v1".len(), 30);
+    assert_eq!("castalia/member-application/v1".len(), 30);
+    assert_eq!("castalia/wallet-local-state/v1".len(), 30);
+}
+
+/// The tag grammar, written again here so the scan does not lean on core's.
+fn tag_shaped(tag: &str) -> bool {
+    let segments: Vec<&str> = tag.split('/').collect();
+    let version = segments[segments.len() - 1];
+    (8..=64).contains(&tag.len())
+        && segments.len() >= 3
+        && segments.iter().all(|segment| {
+            !segment.is_empty() && !segment.starts_with('-') && !segment.ends_with('-')
+        })
+        && version.len() >= 2
+        && version.starts_with('v')
+        && !version[1..].starts_with('0')
+        && version[1..].bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Every domain in core's source must be one this test already knows, and
+/// every known domain must be refused. Core holds no application domains.
+///
+/// The scan reads source text, not literals: every run of tag characters is
+/// a candidate, so a domain is found in a plain string, a byte string, a
+/// format string such as `"…/v1\0{}"`, or a comment. It skips core's own
+/// reservation list, so a domain counts only where core uses it.
+///
+/// What it cannot see: a domain built at run time or by a macro from pieces,
+/// one written as numbers or escapes, one read from a data file, and one in
+/// a dependency. `include!`, `#[path]` and `concat!` would bring in or build
+/// text the scan does not read, so their use fails here until it is covered.
 #[test]
 fn no_core_domain_can_be_signed_through_review() {
-    let application_tags: Vec<&str> = Vec::new();
     fn sources(directory: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(directory).unwrap() {
             let path = entry.unwrap().path();
@@ -368,27 +519,67 @@ fn no_core_domain_can_be_signed_through_review() {
         compiled
     );
     let wallet = fixture_wallet();
-    let mut custody = ReviewedCustody::default();
-    let mut literals = 0;
+    let mut found = std::collections::BTreeSet::new();
     let mut signable = std::collections::BTreeSet::new();
+    let mut skipped_reservation_list = false;
     for file in files {
-        let source = std::fs::read_to_string(&file).unwrap();
-        for literal in source.split('"').skip(1).step_by(2) {
-            literals += 1;
-            let tag = literal.strip_suffix("\\0").unwrap_or(literal);
-            if custody
-                .review_tagged_signature(&wallet, tag, &tagged(tag, b"x"))
-                .is_ok()
-            {
-                signable.insert(tag.to_owned());
+        let mut source = std::fs::read_to_string(&file).unwrap();
+        for form in ["include!(", "#[path", "concat!("] {
+            assert!(
+                !source.contains(form),
+                "{} uses {form}, which this scan does not follow",
+                file.display()
+            );
+        }
+        if let Some(start) = source.find("const RESERVED_TAGS") {
+            let end = start + source[start..].find("];").unwrap();
+            source.replace_range(start..end, "");
+            skipped_reservation_list = true;
+        }
+        let tag_character = |c: char| matches!(c, 'a'..='z' | '0'..='9' | '/' | '-');
+        for run in source.split(|c| !tag_character(c)) {
+            let run = run.trim_matches(|c| c == '/' || c == '-');
+            // A domain may be followed by more path, so try each leading part.
+            let ends = run
+                .match_indices('/')
+                .map(|(index, _)| index)
+                .chain([run.len()]);
+            for candidate in ends.map(|end| &run[..end]) {
+                if candidate.is_empty() {
+                    continue;
+                }
+                if review_probe(&wallet, candidate).is_ok() {
+                    signable.insert(candidate.to_owned());
+                }
+                if tag_shaped(candidate) {
+                    found.insert(candidate.to_owned());
+                }
             }
         }
     }
-    assert!(literals > 1000);
+    assert!(skipped_reservation_list);
     assert_eq!(
-        signable.iter().map(String::as_str).collect::<Vec<_>>(),
-        application_tags
+        signable.into_iter().collect::<Vec<_>>(),
+        Vec::<String>::new()
     );
+    assert_eq!(
+        found.iter().map(String::as_str).collect::<Vec<_>>(),
+        CORE_DOMAINS
+    );
+    for tag in CORE_DOMAINS.iter().chain(RETIRED_DOMAINS) {
+        assert_eq!(
+            review_probe(&wallet, tag),
+            Err("reserved signature tag"),
+            "{tag}"
+        );
+        let extended = format!("{tag}/next/v1");
+        assert_eq!(
+            review_probe(&wallet, &extended),
+            Err("reserved signature tag"),
+            "{extended}"
+        );
+    }
+    assert_eq!(CORE_DOMAINS.len() + RETIRED_DOMAINS.len(), 28);
 }
 
 #[test]
