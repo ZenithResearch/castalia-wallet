@@ -1,8 +1,7 @@
 # Reviewed custody v1
 
-Status: opt-in. Built only with the `reviewed-custody` feature. Default builds
-and the existing Marsh feature builds are byte-for-byte unchanged. Nothing here
-connects to a chain or submits a transaction.
+Status: opt-in. Built only with the `reviewed-custody` feature; default builds
+do not include it. Nothing here connects to a chain or submits a transaction.
 
 ## Purpose
 
@@ -88,9 +87,10 @@ it is the only Member Key signer this feature adds to `WebWalletCustody`.
 
 ## Compatibility
 
-A generic build reproduces the account, holder signature and payment witness
-of the reviewed mainnet Marsh creation build at
-`80c166c80de849d471bbe4ea5f5dacefd6e27ad0` byte for byte for the public test
+Core 0.4.1 carried one application's creation rules behind its own features.
+Core 0.5.0 removed them. A generic build reproduces the account, holder
+signature and payment witness that build produced at
+`80c166c80de849d471bbe4ea5f5dacefd6e27ad0`, byte for byte, for the public test
 wallet. The vectors and the replay script are kept with the application
 adapter, not in this repository.
 

@@ -1,6 +1,6 @@
 [package]
 name = "castalia-wallet-core"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 description = "Encrypted custody core for the Castalia Member Key."
 license = "MIT"
@@ -14,10 +14,6 @@ default = []
 g3-web = []
 g3-chrome = []
 funding-fixtures = []
-preprod-marsh = []
-mainnet-marsh-creation = ["preprod-marsh", "mainnet-marsh-preflight"]
-mainnet-marsh-preflight = []
-mainnet-marsh-custody = ["mainnet-marsh-preflight"]
 # Generic reviewed signing for hosts that keep their own application rules.
 reviewed-custody = []
 native-hybrid-signing = []

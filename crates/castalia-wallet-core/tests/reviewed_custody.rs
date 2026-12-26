@@ -305,24 +305,11 @@ fn refuses_malformed_reserved_and_untagged_messages() {
     }
 }
 
-/// Every domain string in this crate must be refused. The exceptions are
-/// application domains whose modules are not part of this build: the holder
-/// transcript a host signs through review, and domains of feature-gated
-/// application modules, which are reserved whenever those modules are built.
+/// Every domain string in this crate must be refused. Core holds no
+/// application domains, so nothing found in its source may be signable.
 #[test]
 fn no_core_domain_can_be_signed_through_review() {
-    let mut application_tags = vec![
-        "castalia/marsh-creation-holder/v1",
-        "castalia/marsh-wallet-creation/v2",
-    ];
-    if !cfg!(feature = "preprod-marsh") {
-        application_tags.push("castalia/chain-account/cardano-preprod-payment/v1");
-    }
-    if !cfg!(feature = "mainnet-marsh-preflight") {
-        application_tags.push("castalia/mainnet-marsh-contribution-evidence/v1");
-        application_tags.push("castalia/mainnet-marsh-fixture-evidence/v1");
-    }
-    application_tags.sort_unstable();
+    let application_tags: Vec<&str> = Vec::new();
     fn sources(directory: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(directory).unwrap() {
             let path = entry.unwrap().path();

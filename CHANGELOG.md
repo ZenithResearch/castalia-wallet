@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Remove the application-specific funding modules from core and release it as 0.5.0 — creation, pilot-network and mainnet preflight code, their four features, the pilot payment key derivation and the build-time evidence key are gone; a host now keeps those rules and signs through `reviewed-custody`. The default build is byte-for-byte the 0.4.1 source built as 0.5.0, and a `reviewed-custody` build reproduces the 0.4.1 creation account, holder signature and payment witness; mainnet accounts, wallet files and recovery are unchanged.
+
 - Add opt-in reviewed custody for tagged signatures and exact Cardano payment bodies — lets a host application own its contract and deployment rules while core signs the reviewed bytes once; default and Marsh feature builds are byte-for-byte unchanged.
 
 - Compile a dormant native mainnet contribution custody flow — reuses exact preflight and one-use review semantics behind build-time trust pins and a trusted Wallet host boundary.

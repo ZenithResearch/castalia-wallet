@@ -59,17 +59,6 @@ const RESERVED_TAGS: &[&str] = &[
     "zenith/resource-owner-approval/v1",
 ];
 
-/// Domains of application modules that are still compiled into this crate
-/// by their own features. They leave with those modules.
-const APPLICATION_RESERVED_TAGS: &[&str] = &[
-    #[cfg(feature = "preprod-marsh")]
-    "castalia/chain-account/cardano-preprod-payment/v1",
-    #[cfg(feature = "mainnet-marsh-preflight")]
-    "castalia/mainnet-marsh-contribution-evidence/v1",
-    #[cfg(feature = "mainnet-marsh-preflight")]
-    "castalia/mainnet-marsh-fixture-evidence/v1",
-];
-
 enum Pending {
     Signature {
         review: String,
@@ -264,7 +253,6 @@ impl ReviewedCustody {
         // A tag that extends a reserved one is refused as well.
         if RESERVED_TAGS
             .iter()
-            .chain(APPLICATION_RESERVED_TAGS)
             .any(|reserved| tag.starts_with(reserved))
         {
             return Err("reserved signature tag");

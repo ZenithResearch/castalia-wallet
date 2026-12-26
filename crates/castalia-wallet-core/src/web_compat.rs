@@ -519,20 +519,12 @@ pub(crate) mod g3;
 #[cfg(all(feature = "web-directory-durable", feature = "web-directory-trial"))]
 compile_error!("web-directory-durable and web-directory-trial are mutually exclusive");
 
-#[cfg(feature = "mainnet-marsh-custody")]
-mod mainnet;
-#[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
-mod preprod;
 #[cfg(feature = "reviewed-custody")]
 mod reviewed;
 
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct WebWalletCustody {
-    #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
-    preprod: Option<preprod::Review>,
-    #[cfg(feature = "mainnet-marsh-custody")]
-    mainnet: Option<mainnet::Session>,
     #[cfg(feature = "reviewed-custody")]
     reviewed: crate::reviewed_custody::ReviewedCustody,
     #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
@@ -565,10 +557,6 @@ impl WebWalletCustody {
         self.cancel_direct_join();
         #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
         self.cancel_g3();
-        #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
-        self.cancel_preprod_marsh();
-        #[cfg(feature = "mainnet-marsh-custody")]
-        self.cancel_mainnet_marsh();
         #[cfg(feature = "reviewed-custody")]
         self.reviewed.cancel();
         let (w, file) = create_wallet(password, time).map_err(js_closed)?;
@@ -586,10 +574,6 @@ impl WebWalletCustody {
         self.cancel_direct_join();
         #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
         self.cancel_g3();
-        #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
-        self.cancel_preprod_marsh();
-        #[cfg(feature = "mainnet-marsh-custody")]
-        self.cancel_mainnet_marsh();
         #[cfg(feature = "reviewed-custody")]
         self.reviewed.cancel();
         let (w, file) = restore_wallet_from_recovery_key(key, password, time).map_err(js_closed)?;
@@ -601,10 +585,6 @@ impl WebWalletCustody {
         self.cancel_direct_join();
         #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
         self.cancel_g3();
-        #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
-        self.cancel_preprod_marsh();
-        #[cfg(feature = "mainnet-marsh-custody")]
-        self.cancel_mainnet_marsh();
         #[cfg(feature = "reviewed-custody")]
         self.reviewed.cancel();
         let w = import_wallet(file, password).map_err(js_closed)?;
@@ -755,10 +735,6 @@ impl WebWalletCustody {
         self.cancel_direct_join();
         #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
         self.cancel_g3();
-        #[cfg(all(feature = "preprod-marsh", any(test, target_arch = "wasm32")))]
-        self.cancel_preprod_marsh();
-        #[cfg(feature = "mainnet-marsh-custody")]
-        self.cancel_mainnet_marsh();
         #[cfg(feature = "reviewed-custody")]
         self.reviewed.cancel();
         self.inner = None;
@@ -859,31 +835,3 @@ mod wallet_castaway_tests {
     any(target_arch = "wasm32", test)
 ))]
 mod publication;
-
-#[cfg(feature = "mainnet-marsh-preflight")]
-#[wasm_bindgen]
-impl WebWalletCustody {
-    #[wasm_bindgen(js_name = preflightMainnetMarsh)]
-    pub fn preflight_mainnet_marsh(
-        &self,
-        body: &[u8],
-        anchors_json: &str,
-    ) -> core::result::Result<String, JsValue> {
-        self.wallet()?
-            .preflight_mainnet_marsh(body, anchors_json)
-            .map_err(|error| JsValue::from_str(error.0))
-    }
-
-    #[wasm_bindgen(js_name = preflightMainnetMarshContribution)]
-    pub fn preflight_mainnet_marsh_contribution(
-        &self,
-        body: &[u8],
-        anchors_json: &str,
-        terms_json: &str,
-        source_body: &[u8],
-    ) -> core::result::Result<String, JsValue> {
-        self.wallet()?
-            .preflight_mainnet_marsh_contribution(body, anchors_json, terms_json, source_body)
-            .map_err(|error| JsValue::from_str(error.0))
-    }
-}
