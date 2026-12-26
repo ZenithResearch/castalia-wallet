@@ -209,10 +209,7 @@ fn chain_account_id(network_id: &str, address: &str) -> String {
 }
 
 /// Crate-private signing for a reviewed Cardano payment body.
-#[cfg(any(
-    feature = "reviewed-custody",
-    all(feature = "funding-fixtures", not(target_arch = "wasm32"))
-))]
+#[cfg(feature = "reviewed-custody")]
 pub(crate) fn cardano_payment_witness(
     root: &[u8; 32],
     body_hash: &[u8; 32],

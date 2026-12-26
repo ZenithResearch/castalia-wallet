@@ -13,7 +13,6 @@ crate-type = ["rlib", "cdylib"]
 default = []
 g3-web = []
 g3-chrome = []
-funding-fixtures = []
 # Generic reviewed signing for hosts that keep their own application rules.
 reviewed-custody = []
 native-hybrid-signing = []
@@ -29,11 +28,6 @@ required-features = ["native-hybrid-signing"]
 [[test]]
 name = "reviewed_custody"
 required-features = ["reviewed-custody"]
-
-[[bin]]
-name = "castalia-cardano-funding-fixture"
-path = "src/bin/cardano_funding_fixture.rs"
-required-features = ["funding-fixtures"]
 
 [dependencies]
 secs-grant-contract = { path = "../../vendor/secs-grant-contract" }

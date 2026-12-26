@@ -10,10 +10,6 @@ pub type CborResult<T> = std::result::Result<T, CborError>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Node {
-    #[cfg(feature = "funding-fixtures")]
-    pub start: usize,
-    #[cfg(feature = "funding-fixtures")]
-    pub end: usize,
     pub value: Value,
 }
 impl PartialEq for Node {
@@ -86,14 +82,6 @@ impl Node {
         }
         Ok(())
     }
-    #[cfg(feature = "funding-fixtures")]
-    pub fn constructor(&self) -> CborResult<(u64, &[Node])> {
-        match &self.value {
-            Value::Tag(tag, n) if (121..=127).contains(tag) => Ok((tag - 121, n.array()?)),
-            Value::Tag(tag, n) if (1280..=1400).contains(tag) => Ok((tag - 1280 + 7, n.array()?)),
-            _ => Err(CborError("unsupported Data constructor")),
-        }
-    }
 }
 pub(crate) fn parse(raw: &[u8]) -> CborResult<Node> {
     let mut parser = Parser {
@@ -147,8 +135,6 @@ impl Parser<'_> {
             return Err(CborError("CBOR structural limit"));
         }
         self.nodes += 1;
-        #[cfg(feature = "funding-fixtures")]
-        let start = self.pos;
         let b = self.byte()?;
         let major = b >> 5;
         let a = b & 31;
@@ -240,12 +226,6 @@ impl Parser<'_> {
             (7, Some(22)) if a == 22 => Value::Null,
             _ => return Err(CborError("unsupported CBOR type")),
         };
-        Ok(Node {
-            #[cfg(feature = "funding-fixtures")]
-            start,
-            #[cfg(feature = "funding-fixtures")]
-            end: self.pos,
-            value,
-        })
+        Ok(Node { value })
     }
 }

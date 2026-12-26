@@ -325,7 +325,48 @@ fn no_core_domain_can_be_signed_through_review() {
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
         &mut files,
     );
-    assert!(files.len() > 40);
+    // Follow the module declarations from the crate root. The scan must hold
+    // exactly those files, so none that core compiles escapes it.
+    fn declared(
+        file: &std::path::Path,
+        found: &mut std::collections::BTreeSet<std::path::PathBuf>,
+    ) {
+        found.insert(file.to_owned());
+        let name = file.file_stem().unwrap().to_str().unwrap();
+        let parent = file.parent().unwrap();
+        let directory = if name == "lib" || name == "mod" {
+            parent.to_owned()
+        } else {
+            parent.join(name)
+        };
+        for line in std::fs::read_to_string(file).unwrap().lines() {
+            let line = line.trim();
+            let Some(module) = ["pub mod ", "pub(crate) mod ", "pub(super) mod ", "mod "]
+                .iter()
+                .find_map(|form| line.strip_prefix(form))
+                .and_then(|rest| rest.strip_suffix(';'))
+            else {
+                continue;
+            };
+            let flat = directory.join(format!("{module}.rs"));
+            let nested = directory.join(module).join("mod.rs");
+            let source = if flat.is_file() { flat } else { nested };
+            assert!(source.is_file(), "module {module} has no source file");
+            declared(&source, found);
+        }
+    }
+    let mut compiled = std::collections::BTreeSet::new();
+    declared(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"),
+        &mut compiled,
+    );
+    assert_eq!(
+        files
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        compiled
+    );
     let wallet = fixture_wallet();
     let mut custody = ReviewedCustody::default();
     let mut literals = 0;

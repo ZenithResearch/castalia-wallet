@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Remove the synthetic funding fixture from core — its module, binary, design note and the `funding-fixtures` feature are gone; a test harness outside core now holds those admission rules and obtains every witness through `reviewed-custody`. The four fixture signature tags stay reserved, and the default and `reviewed-custody` WebAssembly builds are byte-for-byte unchanged.
+
 - Remove the application-specific funding modules from core and release it as 0.5.0 — creation, pilot-network and mainnet preflight code, their four features, the pilot payment key derivation and the build-time evidence key are gone; a host now keeps those rules and signs through `reviewed-custody`. The default build is byte-for-byte the 0.4.1 source built as 0.5.0, and a `reviewed-custody` build reproduces the 0.4.1 creation account, holder signature and payment witness; mainnet accounts, wallet files and recovery are unchanged.
 
 - Add opt-in reviewed custody for tagged signatures and exact Cardano payment bodies — lets a host application own its contract and deployment rules while core signs the reviewed bytes once; default and Marsh feature builds are byte-for-byte unchanged.

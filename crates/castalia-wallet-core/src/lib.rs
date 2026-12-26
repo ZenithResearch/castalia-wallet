@@ -831,15 +831,7 @@ pub mod portable_holder_grants;
 pub mod scoped_holder_grants;
 pub mod session_signer;
 
-#[cfg(all(feature = "funding-fixtures", target_arch = "wasm32"))]
-compile_error!("funding-fixtures is a native-only synthetic test interface");
-#[cfg(all(feature = "funding-fixtures", not(target_arch = "wasm32")))]
-pub mod funding_fixture;
-
-#[cfg(any(
-    feature = "reviewed-custody",
-    all(feature = "funding-fixtures", not(target_arch = "wasm32"))
-))]
+#[cfg(feature = "reviewed-custody")]
 mod cardano_cbor;
 #[cfg(feature = "reviewed-custody")]
 pub mod reviewed_custody;
