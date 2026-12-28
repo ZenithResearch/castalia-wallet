@@ -11,6 +11,19 @@ run() {
 archive_digest() {
   sha256sum "$1" | tee "$1.sha256"
 }
+# The default native archive exports the session constructor and not the draft
+# signing one. Each line returns on its own: a failed build or a missing
+# archive must not read as "no draft export".
+default_native_archive() {
+  local symbols=build/buildkite-verify/native.symbols
+  cargo build --locked -p castalia-wallet-native || return 1
+  nm -g "${CARGO_TARGET_DIR:-target}/debug/libcastalia_wallet_native.a" > "$symbols" || return 1
+  grep -Eq ' T _?castalia_session_new$' "$symbols" || return 1
+  if grep -Eq ' T _?castalia_hybrid_signing_draft_session_new$' "$symbols"; then
+    echo "Default archive exported the draft signing constructor" >&2
+    return 1
+  fi
+}
 {
   git rev-parse HEAD
   node --version
@@ -45,8 +58,12 @@ run independent-issuer-tls bash .buildkite/issuer-tls.sh
 run exact-package-chrome bash .buildkite/exact-browser.sh
 run rust-format cargo fmt --all -- --check
 run native-tests cargo test --locked --workspace --all-targets
+run default-native-archive default_native_archive
+run hybrid-signing-core-tests cargo test --locked -p castalia-wallet-core --features native-hybrid-signing --test native_hybrid_signing
 run reviewed-custody-tests cargo test --locked -p castalia-wallet-core --features reviewed-custody
 run reviewed-custody-clippy cargo clippy --locked -p castalia-wallet-core --all-targets --features reviewed-custody -- -D warnings
+run native-approval-tests cargo test --locked -p castalia-wallet-native --features native-hybrid-signing-draft --test native_hybrid_signing -- --include-ignored --test-threads=1
+run native-signing-clippy cargo clippy --locked --workspace --all-targets --features native-hybrid-signing-draft -- -D warnings
 run clippy cargo clippy --locked --workspace --all-targets -- -D warnings
 run vector-dependencies python -m pip install --disable-pip-version-check \
   'blake3==1.0.8' 'argon2-cffi==25.1.0' 'cryptography==46.0.5' 'rfc8785==0.1.4'

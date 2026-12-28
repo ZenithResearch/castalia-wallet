@@ -53,6 +53,10 @@ test('Buildkite keeps hosted verification and loaded Chrome acceptance distinct'
     'npm ci --no-audit --no-fund', 'npm test', 'npm run typecheck', 'npm run build',
     'npm run validate:extension-package', 'scripts/verify-d0-contract.test.mjs',
     'cargo fmt --all -- --check', 'cargo test --locked --workspace --all-targets',
+    'cargo build --locked -p castalia-wallet-native', 'castalia_hybrid_signing_draft_session_new',
+    'cargo test --locked -p castalia-wallet-core --features native-hybrid-signing --test native_hybrid_signing',
+    'cargo test --locked -p castalia-wallet-native --features native-hybrid-signing-draft --test native_hybrid_signing -- --include-ignored --test-threads=1',
+    'cargo clippy --locked --workspace --all-targets --features native-hybrid-signing-draft -- -D warnings',
     'cargo test --locked -p castalia-wallet-core --features reviewed-custody',
     'cargo clippy --locked -p castalia-wallet-core --all-targets --features reviewed-custody -- -D warnings',
     'cargo clippy --locked --workspace --all-targets -- -D warnings',
@@ -122,12 +126,18 @@ const name = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.CASTALIA_TEST_COMMANDS, JSON.stringify([name, ...args]) + '\\n');
 if (name === 'npm' && args[0] === 'test' && process.env.CASTALIA_TEST_FAIL === 'true') process.exit(19);
+if ([name, ...args].join(' ') === process.env.CASTALIA_TEST_FAIL_COMMAND) process.exit(23);
+if (name === 'nm') process.stdout.write(process.env.CASTALIA_TEST_SYMBOLS);
 `
-    for (const name of ['git', 'node', 'npm', 'rustc', 'cargo', 'wasm-pack', 'wasm-bindgen', 'wasm-opt', 'python', 'sha256sum', 'tar', 'bash']) {
+    for (const name of ['git', 'node', 'npm', 'rustc', 'cargo', 'wasm-pack', 'wasm-bindgen', 'wasm-opt', 'python', 'sha256sum', 'tar', 'bash', 'nm']) {
       await writeFile(join(bin, name), shim, { mode: 0o755 })
     }
     const log = join(fixture, 'commands.jsonl')
-    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CASTALIA_TEST_COMMANDS: log, CASTALIA_CANONICAL_BIN: bin }
+    const sessionSymbol = '0000000000000000 T _castalia_session_new\n'
+    const draftSymbol = '0000000000000040 T _castalia_hybrid_signing_draft_session_new\n'
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CASTALIA_TEST_COMMANDS: log, CASTALIA_CANONICAL_BIN: bin, CASTALIA_TEST_SYMBOLS: sessionSymbol }
+    // The archive path in checks.sh follows CARGO_TARGET_DIR; pin it for the assertions below.
+    delete env.CARGO_TARGET_DIR
     const failed = spawnSync('/bin/bash', [script], { cwd: fixture, encoding: 'utf8', env: { ...env, CASTALIA_TEST_FAIL: 'true' } })
     assert.equal(failed.status, 19, failed.stderr)
     let commands = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse)
@@ -144,5 +154,49 @@ if (name === 'npm' && args[0] === 'test' && process.env.CASTALIA_TEST_FAIL === '
     assert.ok(commands.findIndex(command => command.includes('package:production-extension')) < commands.findIndex(command => command.includes('inspect:production-extension')))
     assert.deepEqual(commands.at(-1), ['git', 'diff', '--exit-code'])
     assert.match(success.stdout, /Loaded Chrome custody acceptance remains a separate manual gate/)
+
+    // Parity with GitHub: every cargo command verify.yml runs is executed here,
+    // not merely present in the script text.
+    const workflow = await readFile(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8')
+    const hosted = workflow.split('\n').map(line => line.trim().replace(/^run: /, '')).filter(line => line.startsWith('cargo '))
+    assert.equal(hosted.length, 9, 'verify.yml cargo commands')
+    assert.equal(new Set(hosted).size, hosted.length)
+    const executed = commands.map(command => command.join(' '))
+    for (const command of hosted) assert.ok(executed.includes(command), `Buildkite does not run: ${command}`)
+    const build = executed.indexOf('npm run build')
+    assert.ok(build >= 0)
+    for (const command of hosted.filter(command => command.includes('native-hybrid-signing'))) {
+      assert.ok(executed.indexOf(command) > build, command)
+    }
+
+    // The default native archive check reads the archive the build just produced.
+    const archive = executed.indexOf('cargo build --locked -p castalia-wallet-native')
+    assert.equal(executed[archive + 1], 'nm -g target/debug/libcastalia_wallet_native.a')
+    assert.equal(await readFile(join(fixture, 'build/buildkite-verify/native.symbols'), 'utf8'), sessionSymbol)
+
+    const refusals = [
+      ['a draft signing export', sessionSymbol + draftSymbol, /Default archive exported the draft signing constructor/],
+      ['a draft signing export without the leading underscore', '0 T castalia_session_new\n0 T castalia_hybrid_signing_draft_session_new\n', /Default archive exported the draft signing constructor/],
+      ['no session constructor', '0000000000000000 T _castalia_other\n', null],
+      ['an empty symbol table', '', null],
+      ['a session constructor that is not exported text', '0000000000000000 t _castalia_session_new\n', null],
+    ]
+    for (const [label, symbols, message] of refusals) {
+      await writeFile(log, '')
+      const refused = spawnSync('/bin/bash', [script], { cwd: fixture, encoding: 'utf8', env: { ...env, CASTALIA_TEST_SYMBOLS: symbols } })
+      assert.equal(refused.status, 1, label)
+      if (message) assert.match(refused.stdout, message, label)
+      commands = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse)
+      assert.deepEqual(commands.at(-1), ['nm', '-g', 'target/debug/libcastalia_wallet_native.a'], label)
+    }
+    // A failed build stops the check; the symbols of an older archive are never read.
+    await writeFile(log, '')
+    const unbuilt = spawnSync('/bin/bash', [script], { cwd: fixture, encoding: 'utf8', env: { ...env, CASTALIA_TEST_FAIL_COMMAND: 'cargo build --locked -p castalia-wallet-native' } })
+    assert.notEqual(unbuilt.status, 0)
+    commands = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse)
+    assert.deepEqual(commands.at(-1), ['cargo', 'build', '--locked', '-p', 'castalia-wallet-native'])
+    await writeFile(log, '')
+    const linux = spawnSync('/bin/bash', [script], { cwd: fixture, encoding: 'utf8', env: { ...env, CASTALIA_TEST_SYMBOLS: '0000000000000000 T castalia_session_new\n' } })
+    assert.equal(linux.status, 0, linux.stderr)
   } finally { await rm(fixture, { recursive: true, force: true }) }
 })
