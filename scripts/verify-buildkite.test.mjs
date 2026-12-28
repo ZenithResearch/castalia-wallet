@@ -53,6 +53,8 @@ test('Buildkite keeps hosted verification and loaded Chrome acceptance distinct'
     'npm ci --no-audit --no-fund', 'npm test', 'npm run typecheck', 'npm run build',
     'npm run validate:extension-package', 'scripts/verify-d0-contract.test.mjs',
     'cargo fmt --all -- --check', 'cargo test --locked --workspace --all-targets',
+    'cargo test --locked -p castalia-wallet-core --features reviewed-custody',
+    'cargo clippy --locked -p castalia-wallet-core --all-targets --features reviewed-custody -- -D warnings',
     'cargo clippy --locked --workspace --all-targets -- -D warnings',
     'python scripts/verify-custody-vector.py', 'git diff --exit-code',
   ]) assert.ok(runner.includes(gate), gate)
@@ -136,6 +138,7 @@ if (name === 'npm' && args[0] === 'test' && process.env.CASTALIA_TEST_FAIL === '
     assert.equal(success.status, 0, success.stderr)
     commands = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse)
     assert.ok(commands.some(command => command.join(' ') === 'cargo test --locked --workspace --all-targets'))
+    assert.ok(commands.some(command => command.join(' ') === 'cargo test --locked -p castalia-wallet-core --features reviewed-custody'))
     assert.ok(commands.some(command => command.join(' ') === 'cargo clippy --locked --workspace --all-targets -- -D warnings'))
     assert.ok(commands.findIndex(command => command.includes('package:production-extension')) < commands.findIndex(command => command.includes('inspect:production-extension')))
     assert.deepEqual(commands.at(-1), ['git', 'diff', '--exit-code'])

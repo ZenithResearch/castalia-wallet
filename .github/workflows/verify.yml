@@ -113,6 +113,16 @@ jobs:
         if: steps.surfaces.outputs.rust == 'true'
         run: cargo test --locked -p castalia-wallet-core --features native-hybrid-signing --test native_hybrid_signing
 
+      # The workspace test above builds without the feature, so it compiles
+      # none of reviewed custody and runs none of its tests.
+      - name: Test opt-in reviewed custody in Core
+        if: steps.surfaces.outputs.rust == 'true'
+        run: cargo test --locked -p castalia-wallet-core --features reviewed-custody
+
+      - name: Lint opt-in reviewed custody
+        if: steps.surfaces.outputs.rust == 'true'
+        run: cargo clippy --locked -p castalia-wallet-core --all-targets --features reviewed-custody -- -D warnings
+
       - name: Test native approval and WASM compatibility
         if: steps.surfaces.outputs.rust == 'true'
         run: cargo test --locked -p castalia-wallet-native --features native-hybrid-signing-draft --test native_hybrid_signing -- --include-ignored --test-threads=1

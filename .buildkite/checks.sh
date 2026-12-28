@@ -45,6 +45,8 @@ run independent-issuer-tls bash .buildkite/issuer-tls.sh
 run exact-package-chrome bash .buildkite/exact-browser.sh
 run rust-format cargo fmt --all -- --check
 run native-tests cargo test --locked --workspace --all-targets
+run reviewed-custody-tests cargo test --locked -p castalia-wallet-core --features reviewed-custody
+run reviewed-custody-clippy cargo clippy --locked -p castalia-wallet-core --all-targets --features reviewed-custody -- -D warnings
 run clippy cargo clippy --locked --workspace --all-targets -- -D warnings
 run vector-dependencies python -m pip install --disable-pip-version-check \
   'blake3==1.0.8' 'argon2-cffi==25.1.0' 'cryptography==46.0.5' 'rfc8785==0.1.4'

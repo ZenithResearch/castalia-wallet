@@ -214,3 +214,20 @@ test('opt-in hybrid checks run after npm generates the WASM bindings', async () 
     'cargo clippy --locked --workspace --all-targets --features native-hybrid-signing-draft -- -D warnings',
   ]) assert.ok(lines.indexOf('run: ' + command) > build, command)
 })
+
+test('reviewed custody is built and tested, which the workspace test does not do', async () => {
+  const lines = (await workflow()).split('\n').map(line => line.trim())
+  const workspace = lines.indexOf('run: cargo test --locked --workspace --all-targets')
+  assert.ok(workspace >= 0)
+  for (const command of [
+    'cargo test --locked -p castalia-wallet-core --features reviewed-custody',
+    'cargo clippy --locked -p castalia-wallet-core --all-targets --features reviewed-custody -- -D warnings',
+  ]) {
+    const at = lines.indexOf('run: ' + command)
+    assert.ok(at > workspace, command)
+    assert.equal(lines[at - 1], "if: steps.surfaces.outputs.rust == 'true'", command)
+  }
+  const manifest = await readFile(new URL('../crates/castalia-wallet-core/Cargo.toml', import.meta.url), 'utf8')
+  assert.match(manifest, /\[\[test\]\]\nname = "reviewed_custody"\nrequired-features = \["reviewed-custody"\]/)
+  assert.doesNotMatch(manifest, /^default = \[[^\]]*reviewed-custody/m)
+})
