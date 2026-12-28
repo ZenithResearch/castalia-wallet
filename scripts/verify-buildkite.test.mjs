@@ -139,6 +139,7 @@ if (name === 'npm' && args[0] === 'test' && process.env.CASTALIA_TEST_FAIL === '
     commands = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse)
     assert.ok(commands.some(command => command.join(' ') === 'cargo test --locked --workspace --all-targets'))
     assert.ok(commands.some(command => command.join(' ') === 'cargo test --locked -p castalia-wallet-core --features reviewed-custody'))
+    assert.ok(commands.some(command => command.join(' ') === 'cargo clippy --locked -p castalia-wallet-core --all-targets --features reviewed-custody -- -D warnings'))
     assert.ok(commands.some(command => command.join(' ') === 'cargo clippy --locked --workspace --all-targets -- -D warnings'))
     assert.ok(commands.findIndex(command => command.includes('package:production-extension')) < commands.findIndex(command => command.includes('inspect:production-extension')))
     assert.deepEqual(commands.at(-1), ['git', 'diff', '--exit-code'])
