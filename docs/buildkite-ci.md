@@ -49,7 +49,11 @@ No vulnerability audit or blanket dependency upgrade is introduced.
 `checks.sh` runs the existing CI-policy and D0 contract tests, full Node suite
 (including actual generated WASM tests), workspace types, extension build and
 package validation, v3 fixture package/inspection, Rust formatting, locked native
-tests, strict Clippy, and the independent Python custody vector verifier. It
+tests, the default native archive's export check, the opt-in hybrid signing and
+reviewed custody tests and lints, strict Clippy, and the independent Python
+custody vector verifier. It runs every `cargo` command that
+`.github/workflows/verify.yml` runs; a contract test replays the script and
+compares the two. It
 stops immediately on failure. The extra Buildkite contract tests verify the
 checksum rejection and runner failure behavior without provisioning tools locally.
 

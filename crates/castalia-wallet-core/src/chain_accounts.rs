@@ -208,6 +208,21 @@ fn chain_account_id(network_id: &str, address: &str) -> String {
     stable_chain_id(CHAIN_ACCOUNT_ID_DOMAIN, &[network_id, address])
 }
 
+/// Crate-private signing for a reviewed Cardano payment body.
+#[cfg(feature = "reviewed-custody")]
+pub(crate) fn cardano_payment_witness(
+    root: &[u8; 32],
+    body_hash: &[u8; 32],
+) -> ([u8; 32], [u8; 64]) {
+    use ed25519_dalek::Signer;
+    let seed = Zeroizing::new(derived_chain_seed(root, CARDANO_KEY_DOMAIN, 0, 0));
+    let key = SigningKey::from_bytes(&seed);
+    (
+        key.verifying_key().to_bytes(),
+        key.sign(body_hash).to_bytes(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,26 +258,4 @@ mod tests {
                 .all(|account| account.get("privateKey").is_none())
         );
     }
-}
-
-/// Crate-private signing for a reviewed Cardano payment body.
-#[cfg(all(
-    any(feature = "funding-fixtures", feature = "mainnet-marsh-preflight"),
-    any(
-        not(target_arch = "wasm32"),
-        feature = "mainnet-marsh-custody",
-        feature = "mainnet-marsh-creation"
-    )
-))]
-pub(crate) fn cardano_payment_witness(
-    root: &[u8; 32],
-    body_hash: &[u8; 32],
-) -> ([u8; 32], [u8; 64]) {
-    use ed25519_dalek::Signer;
-    let seed = Zeroizing::new(derived_chain_seed(root, CARDANO_KEY_DOMAIN, 0, 0));
-    let key = SigningKey::from_bytes(&seed);
-    (
-        key.verifying_key().to_bytes(),
-        key.sign(body_hash).to_bytes(),
-    )
 }

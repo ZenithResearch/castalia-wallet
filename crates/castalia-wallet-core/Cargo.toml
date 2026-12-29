@@ -1,6 +1,6 @@
 [package]
 name = "castalia-wallet-core"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 description = "Encrypted custody core for the Castalia Member Key."
 license = "MIT"
@@ -13,11 +13,8 @@ crate-type = ["rlib", "cdylib"]
 default = []
 g3-web = []
 g3-chrome = []
-funding-fixtures = []
-preprod-marsh = []
-mainnet-marsh-creation = ["preprod-marsh", "mainnet-marsh-preflight"]
-mainnet-marsh-preflight = []
-mainnet-marsh-custody = ["mainnet-marsh-preflight"]
+# Generic reviewed signing for hosts that keep their own application rules.
+reviewed-custody = []
 native-hybrid-signing = []
 web-direct-join-draft = []
 web-directory-trial = ["web-direct-join-draft"]
@@ -28,10 +25,9 @@ chrome-membership-v2 = ["web-directory-trial"]
 name = "native_hybrid_signing"
 required-features = ["native-hybrid-signing"]
 
-[[bin]]
-name = "castalia-cardano-funding-fixture"
-path = "src/bin/cardano_funding_fixture.rs"
-required-features = ["funding-fixtures"]
+[[test]]
+name = "reviewed_custody"
+required-features = ["reviewed-custody"]
 
 [dependencies]
 secs-grant-contract = { path = "../../vendor/secs-grant-contract" }

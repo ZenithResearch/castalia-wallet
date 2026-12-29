@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -213,4 +213,37 @@ test('opt-in hybrid checks run after npm generates the WASM bindings', async () 
     'cargo test --locked -p castalia-wallet-native --features native-hybrid-signing-draft --test native_hybrid_signing -- --include-ignored --test-threads=1',
     'cargo clippy --locked --workspace --all-targets --features native-hybrid-signing-draft -- -D warnings',
   ]) assert.ok(lines.indexOf('run: ' + command) > build, command)
+})
+
+test('reviewed custody is built and tested, which the workspace test does not do', async () => {
+  const lines = (await workflow()).split('\n').map(line => line.trim())
+  const workspace = lines.indexOf('run: cargo test --locked --workspace --all-targets')
+  assert.ok(workspace >= 0)
+  for (const command of [
+    'cargo test --locked -p castalia-wallet-core --features reviewed-custody',
+    'cargo clippy --locked -p castalia-wallet-core --all-targets --features reviewed-custody -- -D warnings',
+  ]) {
+    const at = lines.indexOf('run: ' + command)
+    assert.ok(at > workspace, command)
+    assert.equal(lines[at - 1], "if: steps.surfaces.outputs.rust == 'true'", command)
+  }
+  const manifest = await readFile(new URL('../crates/castalia-wallet-core/Cargo.toml', import.meta.url), 'utf8')
+  assert.match(manifest, /\[\[test\]\]\nname = "reviewed_custody"\nrequired-features = \["reviewed-custody"\]/)
+  assert.doesNotMatch(manifest, /^default = \[[^\]]*reviewed-custody/m)
+})
+
+test('the files whose presence turns on the Rust and custody steps exist', async () => {
+  // verify.yml skips eleven Rust steps and the custody vector when these files
+  // are absent, and still passes. Moving either one must fail here first.
+  const source = await workflow()
+  const detected = [...source.matchAll(/if \[\[ -f (\S+) \]\]; then echo '(\w+)=true' >> "\$GITHUB_OUTPUT"; else echo '\2=false' >> "\$GITHUB_OUTPUT"; fi/g)]
+    .map(match => [match[2], match[1]])
+  assert.deepEqual(detected, [['rust', 'Cargo.toml'], ['custody', 'scripts/verify-custody-vector.py']])
+  for (const [surface, path] of detected) {
+    const file = await stat(new URL(`../${path}`, import.meta.url)).catch(() => null)
+    assert.ok(file?.isFile() && file.size > 0, `${path} is missing or empty, so every ${surface} step would be skipped`)
+  }
+  const gated = source.split('\n').map(line => line.trim())
+  assert.equal(gated.filter(line => line === "if: steps.surfaces.outputs.rust == 'true'").length, 11)
+  assert.equal(gated.filter(line => line === "if: steps.surfaces.outputs.custody == 'true'").length, 1)
 })

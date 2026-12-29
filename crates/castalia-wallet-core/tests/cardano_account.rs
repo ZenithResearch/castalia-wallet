@@ -54,7 +54,7 @@ fn preserves_exact_legacy_descriptor_bytes_and_core_version() {
         hex::encode(Sha256::digest(wallet.chain_accounts().unwrap().as_bytes())),
         "72e6e96c846aa13699d25bdbb11f9bd47ce18327e82182ac41ecf4b4d82f2b21"
     );
-    assert_eq!(castalia_wallet_core::wallet_core_version(), "0.4.1");
+    assert_eq!(castalia_wallet_core::wallet_core_version(), "0.5.0");
     let legacy: Value = serde_json::from_str(&wallet.chain_accounts().unwrap()).unwrap();
     assert_eq!(
         legacy["accounts"][0]["address"],

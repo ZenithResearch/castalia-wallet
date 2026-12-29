@@ -64,8 +64,7 @@ synthetic manifest and must not label it a real Shelley genesis file.
 `CardanoFundingNetworkV1::mainnet()` selects the public Cardano mainnet
 configuration. JSON with `network` set to `mainnet` must match network magic
 `764824073` and the pinned Shelley genesis hash above. The existing public
-mainnet preview account output retains its exact bytes. The funding execution
-fixture accepts only testnet profiles.
+mainnet preview account output retains its exact bytes.
 
 Testnet enterprise addresses use Shelley header byte `0x60` and Bech32 HRP
 `addr_test`. Mainnet uses header byte `0x61` and HRP `addr`, per

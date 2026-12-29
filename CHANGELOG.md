@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Reserve `castalia/community-id/v1` and `castalia/scoped-membership-credential/v4` in reviewed custody — both are core domains that the reserved list missed, so review would have signed a message under them with the Member Key. This was a gap in the reviewed signing policy, not a way to issue credentials: a credential is verified against the trusted issuer's public key. The test that guards the list now keeps its own inventory of core's domains, finds them in format strings as well as plain ones, pins the four retired fixture tags, and checks each refusal by its reason. Only the `reviewed-custody` build changes.
+
+- Remove the synthetic funding fixture from core — its module, binary, design note and the `funding-fixtures` feature are gone; a test harness outside core now holds those admission rules and obtains every witness through `reviewed-custody`. The four fixture signature tags stay reserved, and the default and `reviewed-custody` WebAssembly builds are byte-for-byte unchanged.
+
+- Remove the application-specific funding modules from core and release it as 0.5.0 — creation, pilot-network and mainnet preflight code, their four features, the pilot payment key derivation and the build-time evidence key are gone; a host now keeps those rules and signs through `reviewed-custody`. The default build is byte-for-byte the 0.4.1 source built as 0.5.0, and a `reviewed-custody` build reproduces the 0.4.1 creation account, holder signature and payment witness; mainnet accounts, wallet files and recovery are unchanged.
+
+- Add opt-in reviewed custody for tagged signatures and exact Cardano payment bodies — lets a host application own its contract and deployment rules while core signs the reviewed bytes once; default and Marsh feature builds are byte-for-byte unchanged.
+
 - Compile a dormant native mainnet contribution custody flow — reuses exact preflight and one-use review semantics behind build-time trust pins and a trusted Wallet host boundary.
 
 - Emit a deterministic public fixture transaction and witness from the native custody test — supports cross-language decoding and exact body comparison.
