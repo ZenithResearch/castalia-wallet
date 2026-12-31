@@ -12,7 +12,7 @@ extern "C" {
     fn monotonic() -> std::result::Result<f64, JsValue>;
 }
 
-fn clock() -> Result<Clock> {
+pub(crate) fn clock() -> Result<Clock> {
     let expected = option_env!("CASTALIA_G3_ORIGIN").ok_or(())?;
     #[cfg(feature = "g3-chrome")]
     ensure(

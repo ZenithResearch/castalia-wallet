@@ -57,12 +57,12 @@ struct Keys {
     pq: String,
 }
 
-struct Public {
+pub(super) struct Public {
     ed: Id,
     pq: Box<[u8; 1952]>,
 }
 impl Public {
-    fn owner(wallet: &OpenedWallet) -> Self {
+    pub(super) fn owner(wallet: &OpenedWallet) -> Self {
         Self {
             ed: wallet.signing_key.verifying_key().to_bytes(),
             pq: Box::new(wallet.ml_dsa_public_key),
@@ -112,16 +112,17 @@ impl Public {
     }
 }
 
-struct Identity {
-    pair: Id,
-    member: Id,
+// The public Directory custody re-derives member, cell and pair from these.
+pub(super) struct Identity {
+    pub(super) pair: Id,
+    pub(super) member: Id,
     asset: Id,
     account: Id,
     token: Id,
-    cell: Id,
+    pub(super) cell: Id,
 }
 impl Identity {
-    fn new(owner: &Public) -> Self {
+    pub(super) fn new(owner: &Public) -> Self {
         let pair = owner.pair();
         let member = derive("castalia-membership-id-v1", &[&pair]);
         let asset = *blake3::hash(b"default").as_bytes();
@@ -343,12 +344,12 @@ fn decision(consent: &Id, ed: &[u8], pq: &[u8]) -> Id {
 }
 
 #[derive(Clone, Copy)]
-struct Clock {
-    wall: f64,
-    elapsed: f64,
+pub(super) struct Clock {
+    pub(super) wall: f64,
+    pub(super) elapsed: f64,
 }
 impl Clock {
-    fn live(&self, now: Self) -> Result<()> {
+    pub(super) fn live(&self, now: Self) -> Result<()> {
         ensure(
             (0.0..LIFETIME).contains(&(now.wall - self.wall))
                 && (0.0..LIFETIME).contains(&(now.elapsed - self.elapsed)),
@@ -456,6 +457,6 @@ impl Session {
 }
 
 #[cfg(target_arch = "wasm32")]
-mod host;
+pub(super) mod host;
 #[cfg(test)]
 mod tests;
