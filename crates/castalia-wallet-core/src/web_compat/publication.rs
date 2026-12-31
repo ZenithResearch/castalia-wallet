@@ -1,17 +1,25 @@
 // Shared by verification-core and the Web Wallet trial. The wire transcript is
 // ordered, typed Serde JSON (UTF-8, no whitespace, no maps, no floats).
 use serde::{Deserialize, Serialize};
-pub const DOMAIN: &[u8] = if cfg!(feature = "web-directory-durable") {
+// Profiles are fixed by the build. v4 is the public Directory profile on the
+// production history; v2/v3 remain the Halifax trial and durable profiles.
+pub const PUBLIC: bool = cfg!(feature = "web-directory-public");
+pub const DOMAIN: &[u8] = if PUBLIC {
+    b"castalia.directory-object.v4"
+} else if cfg!(feature = "web-directory-durable") {
     b"castalia.directory-object.v3"
 } else {
     b"castalia.directory-object.v2"
 };
-const MAX_NONCE: u64 = if cfg!(feature = "web-directory-durable") {
+const MAX_NONCE: u64 = if PUBLIC || cfg!(feature = "web-directory-durable") {
     u32::MAX as u64
 } else {
     15
 };
-pub const AUDIENCE: &str = "halifax-invited";
+pub const AUDIENCE: &str = if PUBLIC { "public" } else { "halifax-invited" };
+// PROVISIONAL for v4: the stock fee measured for the Model B publication turn.
+// The production-profile fee must be measured on unmodified Dregg before release.
+pub const FEE: u64 = 3606;
 pub fn digest(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }
@@ -34,6 +42,9 @@ pub struct Fields {
     pub project: Option<Project>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relationship: Option<Relationship>,
+    // v4 only. Absent fields are not serialized, so v2/v3 bytes are unchanged.
+    #[serde(rename = "givenName", skip_serializing_if = "Option::is_none")]
+    pub given_name: Option<String>,
 }
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -58,11 +69,13 @@ impl Fields {
             &self.headline,
             &self.project,
             &self.relationship,
+            &self.given_name,
         ) {
-            (Some(_), None, None, None) => Some("displayName"),
-            (None, Some(_), None, None) => Some("headline"),
-            (None, None, Some(_), None) => Some("project"),
-            (None, None, None, Some(_)) => Some("relationship"),
+            (Some(_), None, None, None, None) => Some("displayName"),
+            (None, Some(_), None, None, None) => Some("headline"),
+            (None, None, Some(_), None, None) => Some("project"),
+            (None, None, None, Some(_), None) => Some("relationship"),
+            (None, None, None, None, Some(_)) if PUBLIC => Some("givenName"),
             _ => None,
         }
     }
@@ -99,6 +112,7 @@ impl Body {
                 .as_ref()
                 .is_none_or(|s| valid(s, 80))
             && self.fields.headline.as_ref().is_none_or(|s| valid(s, 160))
+            && self.fields.given_name.as_ref().is_none_or(|s| valid(s, 80))
     }
     pub fn digest(&self) -> String {
         digest(&canonical(self))
@@ -136,11 +150,11 @@ impl Header {
         self.schema.as_bytes() == DOMAIN
             && self.audience == AUDIENCE
             && self.epoch == 0
-            && self.fee == 3606
-            && matches!(
+            && self.fee == FEE
+            && (matches!(
                 self.kind.as_str(),
                 "displayName" | "headline" | "project" | "relationship"
-            )
+            ) || (PUBLIC && self.kind == "givenName"))
             && self.object == object_id(&self.genesis, &self.member, &self.kind)
             && (1..=MAX_NONCE).contains(&self.nonce)
             && (1..=self.nonce).contains(&self.revision)
@@ -200,8 +214,13 @@ fn disclosure_is_bounded_and_salted() {
 
 #[test]
 fn header_profile_is_fixed_by_the_build() {
-    let durable = cfg!(feature = "web-directory-durable");
-    let (schema, other) = if durable {
+    let durable = PUBLIC || cfg!(feature = "web-directory-durable");
+    let (schema, other) = if PUBLIC {
+        (
+            "castalia.directory-object.v4",
+            "castalia.directory-object.v3",
+        )
+    } else if durable {
         (
             "castalia.directory-object.v3",
             "castalia.directory-object.v2",
@@ -216,7 +235,7 @@ fn header_profile_is_fixed_by_the_build() {
     let mut h: Header = serde_json::from_value(serde_json::json!({
         "schema":schema, "kind":"headline", "object":object_id(&id,&id,"headline"),
         "genesis":id, "federation":id, "member":id, "cell":id, "pair":id, "receipt":id,
-        "epoch":0, "audience":"halifax-invited", "operation":"publish", "revision":1,
+        "epoch":0, "audience":AUDIENCE, "operation":"publish", "revision":1,
         "predecessor":null, "body":id, "created":1, "payer":id, "nonce":1, "previous":id, "fee":3606
     }))
     .unwrap();
@@ -232,10 +251,52 @@ fn header_profile_is_fixed_by_the_build() {
     h.schema = other.to_owned();
     assert!(!h.valid());
     h.schema = schema.to_owned();
+    h.audience = if PUBLIC { "halifax-invited" } else { "public" }.to_owned();
+    assert!(!h.valid());
+    h.audience = AUDIENCE.to_owned();
+    h.kind = "givenName".to_owned();
+    h.object = object_id(&id, &id, "givenName");
+    assert_eq!(h.valid(), PUBLIC);
+    h.kind = "headline".to_owned();
+    h.object = object_id(&id, &id, "headline");
+    assert!(h.valid());
     let s = Signed {
         header: h,
         ed: "00".repeat(64),
         pq: "00".repeat(3309),
     };
     assert!(hex32(&s.id()));
+}
+#[test]
+fn given_name_is_public_profile_only() {
+    let b: Body = serde_json::from_value(
+        serde_json::json!({"salt":"11".repeat(32),"fields":{"givenName":"Synthetic"}}),
+    )
+    .unwrap();
+    assert_eq!(b.valid(), PUBLIC);
+    assert_eq!(b.fields.kind(), PUBLIC.then_some("givenName"));
+    // Exactly one field per object, including the new kind.
+    let two: Body = serde_json::from_value(serde_json::json!({
+        "salt":"11".repeat(32),"fields":{"givenName":"Synthetic","displayName":"River"}
+    }))
+    .unwrap();
+    assert!(!two.valid());
+    let mut other = b.clone();
+    for name in ["", " Synthetic", "A\nB", "\u{202e}Z", &"X".repeat(81)] {
+        other.fields.given_name = Some(name.into());
+        assert!(!other.valid());
+    }
+    // Existing kinds serialize exactly as before (no givenName key).
+    let old: Body = serde_json::from_value(
+        serde_json::json!({"salt":"11".repeat(32),"fields":{"displayName":"River"}}),
+    )
+    .unwrap();
+    assert_eq!(
+        canonical(&old),
+        format!(
+            r#"{{"salt":"{}","fields":{{"displayName":"River"}}}}"#,
+            "11".repeat(32)
+        )
+        .into_bytes()
+    );
 }

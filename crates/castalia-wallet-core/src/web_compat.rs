@@ -518,6 +518,11 @@ pub(crate) mod g3;
 
 #[cfg(all(feature = "web-directory-durable", feature = "web-directory-trial"))]
 compile_error!("web-directory-durable and web-directory-trial are mutually exclusive");
+#[cfg(all(
+    feature = "web-directory-public",
+    any(feature = "web-directory-durable", feature = "web-directory-trial")
+))]
+compile_error!("the public Directory profile excludes the Halifax trial and durable profiles");
 
 #[cfg(feature = "reviewed-custody")]
 mod reviewed;
@@ -831,7 +836,11 @@ mod wallet_castaway_tests {
 }
 
 #[cfg(all(
-    any(feature = "web-directory-trial", feature = "web-directory-durable"),
+    any(
+        feature = "web-directory-trial",
+        feature = "web-directory-durable",
+        feature = "web-directory-public"
+    ),
     any(target_arch = "wasm32", test)
 ))]
 mod publication;
