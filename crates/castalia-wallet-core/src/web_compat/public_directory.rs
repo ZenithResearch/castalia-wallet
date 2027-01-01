@@ -3,8 +3,17 @@
 //! Member, cell and pair are re-derived from the unlocked keys, and the one published
 //! value must equal the saved encrypted profile. This custody has its own token store
 //! and its own consent: it never signs or reads the selected-claims file.
+//!
+//! Every profile category is a kind. The seven text fields have one object each.
+//! Each published role, affiliation or journal is its own object named by a random
+//! item id that this custody draws for a new item. Replace, withdraw and republish
+//! name an existing item that the reader found on the verified history; this
+//! custody never infers which public item a saved entry belongs to.
 use super::g3::{Clock, Identity, Public};
-use super::publication::{AUDIENCE, Body, DOMAIN, FEE, Fields, Header, Signed, hex32, object_id};
+use super::publication::{
+    AUDIENCE, Body, DOMAIN, FEE, Fields, Header, Signed, TEXT_KINDS, fee_for, hex32, item_cap,
+    item_object_id, object_id,
+};
 use super::{exact, object};
 use crate::OpenedWallet;
 use fips204::traits::Signer as _;
@@ -16,12 +25,18 @@ use subtle::ConstantTimeEq;
 type Result<T> = std::result::Result<T, ()>;
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
 const MAX_CONTEXT: usize = 4096;
-const MAX_FIELDS: usize = 1024;
-// Only single-text kinds that the saved Person profile holds. Project and
-// relationship objects are not profile fields and need their own review.
-const KINDS: [&str; 3] = ["displayName", "headline", "givenName"];
+// The largest canonical field object: a 4000-unit biography of escaped or
+// three-byte characters.
+const MAX_FIELDS: usize = 16384;
+// Project and relationship objects are not profile fields and need their own review.
+// Each item kind reads one list of the saved Person profile.
+const LISTS: [(&str, &str); 3] = [
+    ("role", "roles"),
+    ("affiliation", "affiliations"),
+    ("journal", "journals"),
+];
 // Exactly the verified-state context of the verification-core reader.
-const CONTEXT: [&str; 17] = [
+const CONTEXT: [&str; 18] = [
     "genesis",
     "federation",
     "payer",
@@ -34,6 +49,7 @@ const CONTEXT: [&str; 17] = [
     "pair",
     "receipt",
     "kind",
+    "item",
     "object",
     "operation",
     "revision",
@@ -63,7 +79,8 @@ struct Context {
     pair: String,
     receipt: String,
     kind: String,
-    object: String,
+    item: Option<String>,
+    object: Option<String>,
     operation: String,
     revision: u64,
     predecessor: Option<String>,
@@ -129,10 +146,33 @@ impl Session {
                 && c.pair == hex::encode(ids.pair)
                 && ids.pair == w.dregg_hybrid_id_commitment(),
         )?;
-        ensure(c.kind == kind && KINDS.contains(&kind))?;
+        ensure(c.kind == kind && (TEXT_KINDS.contains(&kind) || item_cap(kind).is_some()))?;
+        // The object: one per text kind; for an item, the named existing item
+        // or, for a new item only, a fresh random id drawn here.
+        let (item, object) = match (item_cap(kind), c.item) {
+            (None, None) => {
+                let o = object_id(&c.genesis, &c.member, kind);
+                ensure(c.object.as_deref() == Some(o.as_str()))?;
+                (None, o)
+            }
+            (Some(_), Some(x)) => {
+                let o = item_object_id(&c.genesis, &c.member, kind, &x);
+                ensure(id(&x) && c.object.as_deref() == Some(o.as_str()))?;
+                (Some(x), o)
+            }
+            (Some(_), None) => {
+                ensure(c.object.is_none() && c.operation == "publish" && c.revision == 1)?;
+                let mut x = [0; 32];
+                OsRng.try_fill_bytes(&mut x).map_err(|_| ())?;
+                let x = hex::encode(x);
+                ensure(id(&x))?;
+                let o = item_object_id(&c.genesis, &c.member, kind, &x);
+                (Some(x), o)
+            }
+            (None, Some(_)) => return Err(()),
+        };
         ensure(
-            c.object == object_id(&c.genesis, &c.member, kind)
-                && c.epoch == 0
+            c.epoch == 0
                 && c.fee == FEE
                 && c.height <= MAX_SAFE
                 && (1..=MAX_SAFE).contains(&created)
@@ -151,14 +191,14 @@ impl Session {
             "publish" | "replace" => {
                 let f: Fields = serde_json::from_value(requested.clone()).map_err(|_| ())?;
                 ensure(json!(f) == requested && f.kind() == Some(kind))?;
-                let value = requested[kind].as_str().ok_or(())?;
+                let value = requested[kind].clone();
                 // The saved encrypted profile is the only source of the value.
                 let opened = w
                     .open_identity_section(profile.as_bytes())
                     .map_err(|_| ())?;
                 let saved = crate::portable::parse_unique(&opened).map_err(|_| ())?;
                 crate::portable::identity(&saved, &w.public_key_hex()).map_err(|_| ())?;
-                ensure(saved["subject"]["fields"][kind]["value"].as_str() == Some(value))?;
+                ensure(saved_has(&saved["subject"], kind, &value))?;
                 let mut salt = [0; 32];
                 OsRng.try_fill_bytes(&mut salt).map_err(|_| ())?;
                 ensure(salt != [0; 32])?;
@@ -167,14 +207,15 @@ impl Session {
                     fields: f,
                 };
                 ensure(b.valid())?;
-                (Some(b), json!(value))
+                (Some(b), value)
             }
             _ => return Err(()),
         };
         let header = Header {
             schema: String::from_utf8(DOMAIN.to_vec()).map_err(|_| ())?,
             kind: kind.into(),
-            object: c.object,
+            object,
+            item: item.clone(),
             genesis: c.genesis,
             federation: c.federation,
             member: c.member,
@@ -191,7 +232,8 @@ impl Session {
             payer: c.payer,
             nonce: c.nonce,
             previous: c.previous,
-            fee: FEE,
+            // fee(N) for this exact body: 3606 for every claim of up to 24 writes.
+            fee: fee_for(body.as_ref()),
         };
         ensure(header.valid())?;
         let mut random = [0; 32];
@@ -201,7 +243,10 @@ impl Session {
             "token": token,
             "header": header,
             "body": body,
-            "display": {"field": kind, "value": value, "member": header.member, "audience": AUDIENCE},
+            "display": {
+                "field": kind, "item": item, "value": value, "member": header.member,
+                "audience": AUDIENCE, "fee": header.fee,
+            },
         })
         .to_string();
         self.pending = Some(Review {
@@ -238,6 +283,25 @@ impl Session {
         })
         .map_err(|_| ())
     }
+}
+
+/// The saved profile holds exactly this value for this kind: the text
+/// field, or one list entry equal to it apart from its disclosure.
+fn saved_has(subject: &Value, kind: &str, value: &Value) -> bool {
+    if TEXT_KINDS.contains(&kind) {
+        return value.is_string() && subject["fields"][kind]["value"] == *value;
+    }
+    let Some((_, list)) = LISTS.iter().find(|(k, _)| *k == kind) else {
+        return false;
+    };
+    subject[*list].as_array().is_some_and(|entries| {
+        entries.iter().any(|e| {
+            let mut e = e.clone();
+            e.as_object_mut()
+                .is_some_and(|o| o.remove("disclosure").is_some())
+                && e == *value
+        })
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -317,6 +381,20 @@ mod tests {
     };
 
     const GIVEN: &str = "Synthetic Given";
+    const ROLE: &str = "Éditrice «synthétique»";
+    fn affiliation(disclosure: &str) -> Value {
+        // Two identical saved entries: publication never merges or dedupes them.
+        json!({"type": "AcademicInstitution", "name": "Université Synthétique", "department": "",
+            "position": "Professeure", "identifier": "", "website": "https://example.edu", "disclosure": disclosure})
+    }
+    fn journal() -> Value {
+        json!({"type": "Journal", "name": "Synthetic \"Letters\"", "relationship": "Reviewer",
+            "identifier": "0000-0000", "website": "", "disclosure": "private"})
+    }
+    fn without_disclosure(mut v: Value) -> Value {
+        v.as_object_mut().unwrap().remove("disclosure");
+        v
+    }
     const OTHER_FIELDS: [&str; 5] = [
         "Synthetic Family",
         "Synthetic biography that stays private",
@@ -349,9 +427,9 @@ mod tests {
                     "website": claim(OTHER_FIELDS[2]),
                     "orcid": claim(OTHER_FIELDS[3]),
                 },
-                "roles": [{"role": OTHER_FIELDS[4], "disclosure": "selected"}],
-                "affiliations": [],
-                "journals": [],
+                "roles": [{"role": OTHER_FIELDS[4], "disclosure": "selected"}, {"role": ROLE, "disclosure": "private"}],
+                "affiliations": [affiliation("selected"), affiliation("private")],
+                "journals": [journal()],
             },
         });
         w.seal_identity_section(&identity.to_string())
@@ -372,12 +450,27 @@ mod tests {
         (hex::encode(member), hex::encode(cell), hex::encode(pair))
     }
     fn context(w: &OpenedWallet, kind: &str, operation: &str, revision: u64) -> Value {
+        item_context(w, kind, None, operation, revision)
+    }
+    /// The reader's context. A new item has neither item nor object.
+    fn item_context(
+        w: &OpenedWallet,
+        kind: &str,
+        item: Option<&str>,
+        operation: &str,
+        revision: u64,
+    ) -> Value {
         let (member, cell, pair) = derived(w);
         let genesis = "1e".repeat(32);
+        let object = match (item_cap(kind), item) {
+            (None, _) => json!(object_id(&genesis, &member, kind)),
+            (Some(_), Some(x)) => json!(item_object_id(&genesis, &member, kind, x)),
+            (Some(_), None) => Value::Null,
+        };
         json!({
             "genesis": genesis, "federation": "22".repeat(32), "payer": "33".repeat(32),
             "nonce": 7, "previous": "44".repeat(32), "fee": 3606, "epoch": 0,
-            "object": object_id(&genesis, &member, kind),
+            "item": item, "object": object,
             "member": member, "cell": cell, "pair": pair, "receipt": "55".repeat(32),
             "kind": kind, "operation": operation, "revision": revision,
             "predecessor": if revision == 1 { Value::Null } else { json!("66".repeat(32)) },
@@ -453,7 +546,7 @@ mod tests {
         );
         assert_eq!(
             review["display"],
-            json!({"field":"givenName","value":GIVEN,"member":c["member"],"audience":"public"})
+            json!({"field":"givenName","item":null,"value":GIVEN,"member":c["member"],"audience":"public","fee":3606})
         );
         assert_eq!(review["body"]["fields"], json!({ "givenName": GIVEN }));
         assert_eq!(review["header"]["created"], 1_767_225_600_000u64);
@@ -517,8 +610,9 @@ mod tests {
                     .is_err()
             );
         }
-        // Project and relationship objects are not profile fields.
-        for kind in ["project", "relationship", "familyName", "biography"] {
+        // Project and relationship objects are not profile fields, and a
+        // field object must be of the context's kind.
+        for kind in ["project", "relationship", "familyName", "biography", "role"] {
             let c = context(&w, kind, "publish", 1);
             assert!(prepare(&mut s, &w, &c, kind, &given()).is_err());
         }
@@ -720,6 +814,231 @@ mod tests {
                     hex::encode(ids.pair)
                 )
             );
+        }
+    }
+
+    #[test]
+    fn every_text_field_publishes_exactly_the_saved_value() {
+        let w = wallet(7);
+        let mut s = Session::default();
+        let values = [
+            ("displayName", "Synthetic Display"),
+            ("givenName", GIVEN),
+            ("familyName", OTHER_FIELDS[0]),
+            ("headline", "Synthetic headline"),
+            ("biography", OTHER_FIELDS[1]),
+            ("website", OTHER_FIELDS[2]),
+            ("orcid", OTHER_FIELDS[3]),
+        ];
+        assert_eq!(values.map(|(k, _)| k), TEXT_KINDS);
+        for (kind, value) in values {
+            let c = context(&w, kind, "publish", 1);
+            let review =
+                prepare(&mut s, &w, &c, kind, &json!({ kind: value }).to_string()).unwrap();
+            assert_eq!(review["display"]["value"], value);
+            assert_eq!(review["header"]["fee"], 3606);
+            assert!(
+                review["header"].get("item").is_none(),
+                "text headers keep their bytes"
+            );
+            let signed = s
+                .approve(&w, review["token"].as_str().unwrap(), now(20.0))
+                .unwrap();
+            verify(&w, &signed, &review["body"]);
+            // Another value, or an item for a text kind, is refused.
+            let f = json!({ kind: format!("{value}x") }).to_string();
+            assert!(prepare(&mut s, &w, &c, kind, &f).is_err(), "{kind}");
+            let mut c = c.clone();
+            c["item"] = json!("99".repeat(32));
+            let f = json!({ kind: value }).to_string();
+            assert!(prepare(&mut s, &w, &c, kind, &f).is_err(), "{kind} item");
+        }
+    }
+
+    #[test]
+    fn a_new_item_draws_a_fresh_random_id_and_names_its_own_object() {
+        let w = wallet(7);
+        let mut s = Session::default();
+        let cases = [
+            ("role", json!({ "role": ROLE })),
+            ("affiliation", without_disclosure(affiliation("private"))),
+            ("journal", without_disclosure(journal())),
+        ];
+        for (kind, value) in cases {
+            let c = item_context(&w, kind, None, "publish", 1);
+            let mut ids = std::collections::BTreeSet::new();
+            for _ in 0..4 {
+                let f = json!({ kind: value.clone() }).to_string();
+                let review = prepare(&mut s, &w, &c, kind, &f).unwrap();
+                let item = review["header"]["item"].as_str().unwrap().to_owned();
+                assert!(id(&item));
+                assert_eq!(review["display"]["item"], item);
+                assert_eq!(review["display"]["value"], value);
+                assert_eq!(
+                    review["header"]["object"],
+                    item_object_id(
+                        c["genesis"].as_str().unwrap(),
+                        c["member"].as_str().unwrap(),
+                        kind,
+                        &item
+                    )
+                );
+                let signed = s
+                    .approve(&w, review["token"].as_str().unwrap(), now(20.0))
+                    .unwrap();
+                let h = verify(&w, &signed, &review["body"]);
+                assert_eq!(h.item.as_deref(), Some(item.as_str()));
+                ids.insert(item);
+            }
+            assert_eq!(
+                ids.len(),
+                4,
+                "{kind}: independent ids for the same saved value"
+            );
+        }
+    }
+
+    #[test]
+    fn an_existing_item_is_named_by_the_reader_never_inferred() {
+        let w = wallet(7);
+        let mut s = Session::default();
+        let item = "ab".repeat(32);
+        let role = json!({ "role": { "role": ROLE } }).to_string();
+        for (op, revision, f) in [
+            ("replace", 2, role.as_str()),
+            ("withdraw", 2, "null"),
+            ("publish", 3, role.as_str()),
+        ] {
+            let c = item_context(&w, "role", Some(&item), op, revision);
+            let p = if op == "withdraw" {
+                String::new()
+            } else {
+                profile(&w, GIVEN)
+            };
+            let review: Value = serde_json::from_str(
+                &s.prepare(&w, &c.to_string(), "role", f, &p, 5, now(1.0))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(review["header"]["item"], item, "{op}");
+            assert_eq!(review["header"]["object"], c["object"]);
+            let signed = s
+                .approve(&w, review["token"].as_str().unwrap(), now(2.0))
+                .unwrap();
+            verify(&w, &signed, &review["body"]);
+        }
+        // Replace or withdraw without a named item, an object that is not the
+        // named item's, or a new item that claims a later revision: refused.
+        let mut bad = vec![
+            item_context(&w, "role", None, "replace", 2),
+            item_context(&w, "role", None, "withdraw", 2),
+            item_context(&w, "role", None, "publish", 2),
+            item_context(&w, "role", Some(&"00".repeat(32)), "replace", 2),
+        ];
+        let mut swapped = item_context(&w, "role", Some(&item), "replace", 2);
+        swapped["object"] =
+            item_context(&w, "role", Some(&"cd".repeat(32)), "replace", 2)["object"].clone();
+        bad.push(swapped);
+        let mut text_object = item_context(&w, "role", None, "publish", 1);
+        text_object["object"] = json!(object_id(
+            text_object["genesis"].as_str().unwrap(),
+            text_object["member"].as_str().unwrap(),
+            "role"
+        ));
+        bad.push(text_object);
+        for c in bad {
+            let f = if c["operation"] == "withdraw" {
+                "null"
+            } else {
+                role.as_str()
+            };
+            assert!(
+                s.prepare(
+                    &w,
+                    &c.to_string(),
+                    "role",
+                    f,
+                    &profile(&w, GIVEN),
+                    5,
+                    now(1.0)
+                )
+                .is_err(),
+                "{c}"
+            );
+        }
+        assert!(s.pending.is_none());
+    }
+
+    #[test]
+    fn item_values_must_equal_one_saved_entry_exactly() {
+        let w = wallet(7);
+        let mut s = Session::default();
+        let c = item_context(&w, "affiliation", None, "publish", 1);
+        let saved = without_disclosure(affiliation("private"));
+        let mut refused = Vec::new();
+        for (key, value) in [
+            ("name", "Universite Synthetique"),
+            ("position", "Professeure "),
+            ("website", ""),
+        ] {
+            let mut v = saved.clone();
+            v[key] = json!(value);
+            refused.push(json!({ "affiliation": v }));
+        }
+        refused.push(json!({ "affiliation": affiliation("private") }));
+        refused.push(json!({ "affiliation": saved.clone(), "role": {"role": ROLE} }));
+        refused.push(json!({ "role": {"role": ROLE} }));
+        for f in refused {
+            assert!(
+                prepare(&mut s, &w, &c, "affiliation", &f.to_string()).is_err(),
+                "{f}"
+            );
+        }
+        let c = item_context(&w, "role", None, "publish", 1);
+        for r in ["éditrice «synthétique»", "Unsaved Role", ""] {
+            let f = json!({ "role": { "role": r } }).to_string();
+            assert!(prepare(&mut s, &w, &c, "role", &f).is_err(), "{r}");
+        }
+    }
+
+    #[test]
+    fn a_long_biography_carries_its_exact_fee_and_is_never_cut() {
+        let w = wallet(7);
+        let mut s = Session::default();
+        let bio = "語".repeat(4000);
+        let sealed = |bio: &str| {
+            let mut v: Value = serde_json::from_str(
+                &w.open_identity_section(profile(&w, GIVEN).as_bytes())
+                    .unwrap(),
+            )
+            .unwrap();
+            v["subject"]["fields"]["biography"]["value"] = json!(bio);
+            w.seal_identity_section(&v.to_string())
+                .ok()
+                .map(|x| x.to_string())
+        };
+        let c = context(&w, "biography", "publish", 1).to_string();
+        let f = json!({ "biography": bio }).to_string();
+        let review: Value = serde_json::from_str(
+            &s.prepare(&w, &c, "biography", &f, &sealed(&bio).unwrap(), 5, now(1.0))
+                .unwrap(),
+        )
+        .unwrap();
+        let body: Body = serde_json::from_value(review["body"].clone()).unwrap();
+        let expected = fee_for(Some(&body));
+        assert!(expected > FEE);
+        assert_eq!(review["header"]["fee"], expected);
+        assert_eq!(review["display"]["fee"], expected);
+        assert_eq!(review["body"]["fields"]["biography"], bio);
+        let signed = s
+            .approve(&w, review["token"].as_str().unwrap(), now(2.0))
+            .unwrap();
+        verify(&w, &signed, &review["body"]);
+        // A saved biography over the profile limit is refused, not shortened.
+        let over = "語".repeat(4001);
+        let f = json!({ "biography": over }).to_string();
+        if let Some(p) = sealed(&over) {
+            assert!(s.prepare(&w, &c, "biography", &f, &p, 5, now(1.0)).is_err());
         }
     }
 }

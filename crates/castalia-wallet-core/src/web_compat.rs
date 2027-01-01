@@ -905,6 +905,7 @@ fn given_name_is_refused_outside_the_public_profile() {
         schema: String::from_utf8(DOMAIN.to_vec()).unwrap(),
         kind: kind.into(),
         object: object_id(&id, &id, kind),
+        item: None,
         genesis: id.clone(),
         federation: id.clone(),
         member: id.clone(),
