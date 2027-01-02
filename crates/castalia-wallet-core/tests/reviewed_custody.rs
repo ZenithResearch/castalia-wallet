@@ -432,6 +432,56 @@ fn named_core_and_retired_domains_are_reserved() {
     assert_eq!("castalia/wallet-local-state/v1".len(), 30);
 }
 
+/// The selected-claims file and the public Directory object (v4) have their
+/// own consent. Generic review can never produce either transcript.
+#[test]
+fn selected_claims_and_public_directory_domains_are_reserved() {
+    let wallet = fixture_wallet();
+    let v4 = "castalia.directory-object.v4";
+    for tag in [
+        "castalia/signed-selected-claims/v1",
+        "castalia/signed-selected-claims/v1/next/v1",
+    ] {
+        assert_eq!(
+            review_probe(&wallet, tag),
+            Err("reserved signature tag"),
+            "{tag}"
+        );
+    }
+    // The v4 domain is not tag-shaped, so generic review refuses it by shape
+    // before any reservation check. Either way no v4 signature is produced.
+    for tag in [v4, "castalia.directory-object.v4/next/v1"] {
+        assert_eq!(
+            review_probe(&wallet, tag),
+            Err("invalid signature tag"),
+            "{tag}"
+        );
+    }
+    // A v4 transcript is the domain, a zero byte and the header JSON. It
+    // never carries a reviewable tag, whatever tag the host names.
+    let transcript = tagged(v4, br#"{"schema":"castalia.directory-object.v4"}"#);
+    let mut custody = ReviewedCustody::default();
+    for tag in [
+        TAG,
+        "castalia/directory-object/v4",
+        "castalia-app/review/v1",
+    ] {
+        assert!(
+            custody
+                .review_tagged_signature(&wallet, tag, &transcript)
+                .is_err(),
+            "{tag}"
+        );
+    }
+    // The older Halifax profiles stay outside generic review too.
+    for tag in [
+        "castalia.directory-object.v2",
+        "castalia.directory-object.v3",
+    ] {
+        assert!(review_probe(&wallet, tag).is_err(), "{tag}");
+    }
+}
+
 /// The tag grammar, written again here so the scan does not lean on core's.
 fn tag_shaped(tag: &str) -> bool {
     let segments: Vec<&str> = tag.split('/').collect();

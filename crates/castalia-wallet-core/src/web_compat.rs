@@ -516,8 +516,21 @@ pub(crate) mod direct_join;
 ))]
 pub(crate) mod g3;
 
+// Public Directory publication (profile v4) beside the G3 Web session, never in direct_join.
+#[cfg(all(
+    feature = "web-directory-public",
+    feature = "g3-web",
+    any(target_arch = "wasm32", test)
+))]
+mod public_directory;
+
 #[cfg(all(feature = "web-directory-durable", feature = "web-directory-trial"))]
 compile_error!("web-directory-durable and web-directory-trial are mutually exclusive");
+#[cfg(all(
+    feature = "web-directory-public",
+    any(feature = "web-directory-durable", feature = "web-directory-trial")
+))]
+compile_error!("the public Directory profile excludes the Halifax trial and durable profiles");
 
 #[cfg(feature = "reviewed-custody")]
 mod reviewed;
@@ -529,6 +542,12 @@ pub struct WebWalletCustody {
     reviewed: crate::reviewed_custody::ReviewedCustody,
     #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
     g3: g3::Session,
+    #[cfg(all(
+        feature = "g3-web",
+        feature = "web-directory-public",
+        target_arch = "wasm32"
+    ))]
+    public: public_directory::Session,
     #[cfg(all(feature = "web-direct-join-draft", target_arch = "wasm32"))]
     join: Option<direct_join::Pending>,
     #[cfg(all(
@@ -557,6 +576,12 @@ impl WebWalletCustody {
         self.cancel_direct_join();
         #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
         self.cancel_g3();
+        #[cfg(all(
+            feature = "g3-web",
+            feature = "web-directory-public",
+            target_arch = "wasm32"
+        ))]
+        self.public.clear();
         #[cfg(feature = "reviewed-custody")]
         self.reviewed.cancel();
         let (w, file) = create_wallet(password, time).map_err(js_closed)?;
@@ -574,6 +599,12 @@ impl WebWalletCustody {
         self.cancel_direct_join();
         #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
         self.cancel_g3();
+        #[cfg(all(
+            feature = "g3-web",
+            feature = "web-directory-public",
+            target_arch = "wasm32"
+        ))]
+        self.public.clear();
         #[cfg(feature = "reviewed-custody")]
         self.reviewed.cancel();
         let (w, file) = restore_wallet_from_recovery_key(key, password, time).map_err(js_closed)?;
@@ -585,6 +616,12 @@ impl WebWalletCustody {
         self.cancel_direct_join();
         #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
         self.cancel_g3();
+        #[cfg(all(
+            feature = "g3-web",
+            feature = "web-directory-public",
+            target_arch = "wasm32"
+        ))]
+        self.public.clear();
         #[cfg(feature = "reviewed-custody")]
         self.reviewed.cancel();
         let w = import_wallet(file, password).map_err(js_closed)?;
@@ -735,6 +772,12 @@ impl WebWalletCustody {
         self.cancel_direct_join();
         #[cfg(all(feature = "g3-web", target_arch = "wasm32"))]
         self.cancel_g3();
+        #[cfg(all(
+            feature = "g3-web",
+            feature = "web-directory-public",
+            target_arch = "wasm32"
+        ))]
+        self.public.clear();
         #[cfg(feature = "reviewed-custody")]
         self.reviewed.cancel();
         self.inner = None;
@@ -831,7 +874,56 @@ mod wallet_castaway_tests {
 }
 
 #[cfg(all(
-    any(feature = "web-directory-trial", feature = "web-directory-durable"),
+    any(
+        feature = "web-directory-trial",
+        feature = "web-directory-durable",
+        feature = "web-directory-public"
+    ),
     any(target_arch = "wasm32", test)
 ))]
 mod publication;
+
+// Without the public profile a givenName object is neither a body nor a header,
+// so the Halifax trial and durable Disclosure refuse it before signing.
+#[cfg(all(
+    test,
+    any(feature = "web-directory-trial", feature = "web-directory-durable")
+))]
+#[test]
+fn given_name_is_refused_outside_the_public_profile() {
+    use publication::{AUDIENCE, Body, DOMAIN, Fields, Header, object_id};
+    assert!(!publication::PUBLIC);
+    let fields: Fields = serde_json::from_value(json!({"givenName": "Synthetic Given"})).unwrap();
+    assert_eq!(fields.kind(), None);
+    let body = Body {
+        salt: "11".repeat(32),
+        fields,
+    };
+    assert!(!body.valid());
+    let id = "33".repeat(32);
+    let header = |kind: &str| Header {
+        schema: String::from_utf8(DOMAIN.to_vec()).unwrap(),
+        kind: kind.into(),
+        object: object_id(&id, &id, kind),
+        item: None,
+        genesis: id.clone(),
+        federation: id.clone(),
+        member: id.clone(),
+        cell: id.clone(),
+        pair: id.clone(),
+        receipt: id.clone(),
+        epoch: 0,
+        audience: AUDIENCE.into(),
+        operation: "publish".into(),
+        revision: 1,
+        predecessor: None,
+        body: Some(body.digest()),
+        created: 1,
+        payer: id.clone(),
+        nonce: 1,
+        previous: id.clone(),
+        fee: 3606,
+    };
+    assert!(header("displayName").valid());
+    assert!(!header("givenName").valid());
+}

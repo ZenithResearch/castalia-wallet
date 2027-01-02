@@ -431,6 +431,7 @@ mod wasm {
                     &hex::encode(f.member),
                     kind,
                 ),
+                item: None,
                 schema: String::from_utf8(DOMAIN.to_vec()).map_err(closed)?,
                 genesis: hex::encode(t.genesis),
                 federation: hex::encode(t.federation),
